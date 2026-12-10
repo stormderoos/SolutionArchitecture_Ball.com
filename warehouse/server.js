@@ -1,249 +1,149 @@
-// Imports
-const amqp = require("amqplib");
-const crypto = require("crypto");
+// Warehouse service - owns the stock, pick lists and packages.
+// Flow: order_created     -> reserve stock -> stock_reserved / stock_reservation_failed
+//       payment_completed  / payment_deferred -> start picking -> picking_started
+//       POST /package (employee) -> order_packed
+//       order_cancelled    -> release reserved stock
 const express = require("express");
-const rabbitmqUrl = process.env.RABBITMQ_URL || "amqp://localhost";
+const bus = require("./messageBus");
+const pool = require("./db");
 const dbService = require("./dbService");
 
-// Global variables
-let rabbitmqChannel = null;
+const SERVICE = "WarehouseService";
+const PORT = 5100;
 
-// Main application loop
-const run = async () => {
-    //Events to subscribe to
-    const events = [
-        "order_created",
-        "order_updated",
-        "product_created",
-        "product_updated"
-    ]
+const SUBSCRIPTIONS = [
+    "product_created",
+    "product_updated",
+    "order_created",
+    "payment_completed",
+    "payment_deferred",
+    "order_cancelled"
+];
 
-    await createChannel("warehouse_service", "local_exchange", events);
+// ===== Incoming events =====
+async function handleEvent(event, data) {
+    if (data.replay) {
+        return;
+    }
 
-    // Sync products from Catalog on startup so Warehouse has the same items
-    await syncProductsFromCatalog();
+    switch (event) {
+        case "product_created":
+            await dbService.addProduct(data);
+            break;
 
-    // Consume messages
-    rabbitmqChannel.consume("warehouse_service", async (message) => {
-        const json = JSON.parse(message.content.toString());
-        console.log(
-            `[WarehouseService][${json.meta.uuid}] Received: ${JSON.stringify(json)}`
-        );
+        case "product_updated":
+            await dbService.updateProductInfo(data);
+            break;
 
-        try {
-            // Handle order creation
-            if (json.meta.event === "order_created") {
-                await moveProduct(json.data.order.orderId, json.data.products);
+        case "order_created": {
+            const lines = data.products.map((p) => ({ productId: p.productId, amount: p.amount }));
+            const result = await dbService.reserveStock(data.orderId, lines);
+            if (result && result.reserved) {
+                bus.publish("stock_reserved", { orderId: data.orderId, products: lines });
+            } else if (result) {
+                bus.publish("stock_reservation_failed", { orderId: data.orderId, reason: result.reason });
             }
-
-            // Handle order update
-            if (json.meta.event === "order_updated") {
-                await dbService.updatePickList(json.data.order.orderId, json.data.orderProducts);
-            }
-
-            // Handle product replica from the Catalog (upstream owner of products)
-            if (json.meta.event === "product_created" || json.meta.event === "product_updated") {
-                await dbService.upsertProduct(json.data);
-            }
-        } catch (error) {
-            // Log the error but do not crash the process or requeue forever (no poison-message loop)
-            console.error(`[WarehouseService] Error handling message ${json.meta.uuid}:`, error);
-        } finally {
-            // Always remove the message from the queue
-            rabbitmqChannel.ack(message);
+            break;
         }
-    });
-};
 
-run();
+        // Forward-pay: paid. After-pay: invoice sent. Either way we may start picking.
+        case "payment_completed":
+        case "payment_deferred": {
+            const pickList = await dbService.startPicking(data.orderId);
+            if (pickList) {
+                bus.publish("picking_started", {
+                    orderId: data.orderId,
+                    pickList: pickList.map((l) => ({ productId: l.productId, name: l.name, location: l.location, amount: l.amount }))
+                });
+            }
+            break;
+        }
 
-// Setup the Express app
+        case "order_cancelled":
+            if (await dbService.releaseStock(data.orderId)) {
+                bus.publish("stock_released", { orderId: data.orderId });
+            }
+            break;
+    }
+}
+
+// ===== HTTP API =====
 const app = express();
-
-// Trust proxy
-app.enable("trust proxy");
-
-// Enable body parsers
+app.disable("x-powered-by");
 app.use(express.json());
-app.use(express.text());
-app.use(express.urlencoded({ extended: false }));
-
-// Request logger
 app.use((req, res, next) => {
-    console.log(`[Web]: ${req.originalUrl}`);
-    next();
-});
-
-// Allow CORS
-app.use((req, res, next) => {
+    console.log(`[Web] ${req.method} ${req.originalUrl}`);
     res.set("Access-Control-Allow-Origin", "*");
     res.set("Access-Control-Allow-Headers", "*");
     res.set("Access-Control-Allow-Methods", "*");
     next();
 });
 
-// Api routes
-// Create an pakkage
-app.post("/package", async (req, res) => {
+// NFR8: health check
+app.get("/health", async (req, res) => {
     try {
-        console.log("[WarehouseService] Package create: ", req.body);
-        const result = await createPackage(req.body.orderId);
-        res.json(result);
+        await pool.query("SELECT 1");
+        res.json({ service: SERVICE, status: "ok", database: "up", messageBus: bus.isConnected() ? "up" : "down" });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(503).json({ service: SERVICE, status: "error", error: err.message });
     }
 });
 
-// Get all warehouse items
+// Stock per product
 app.get("/items", async (req, res) => {
     try {
-        const items = await dbService.getAllProducts();
-        res.json(items);
+        res.json(await dbService.getProducts());
     } catch (err) {
-        console.error("[WarehouseService] Error fetching items:", err);
         res.status(500).json({ error: err.message });
     }
 });
 
-// Disable powered by header for security reasons
-app.disable("x-powered-by");
-
-// Start listening on port
-app.listen(5100, "0.0.0.0", async () => {
-    console.log(`[App] Running on: 0.0.0.0:` + 5100);
+// Supplier delivered extra stock. Body: { "amount": 25 }
+app.post("/items/:productId/restock", async (req, res) => {
+    try {
+        await dbService.restock(req.params.productId, Number(req.body.amount));
+        res.json({ productId: Number(req.params.productId), added: Number(req.body.amount) });
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message });
+    }
 });
 
-// Functions
-// Move products
-const moveProduct = async (orderId, productsToPick) => {
-    // Handle product movement
-    console.log(`[WarehouseService] Moving product...`);
-
-    //Create a pick list to move the products to pick
-    await dbService.createPickList(orderId, productsToPick);
-
-    // Data to send
-    dataToSend = {
-        orderId: orderId,
-        orderStatus: "Picking products"
+// FR4: pick lists (product, amount, location)
+app.get("/picklists", async (req, res) => {
+    try {
+        res.json(await dbService.getAllPickLists());
+    } catch (err) {
+        res.status(500).json({ error: err.message });
     }
+});
 
-    // Publish event to the shipment service
-    await publishMessage("local_exchange", "products_moved", dataToSend);
-
-    console.log(`[WarehouseService] Products moved and event published`);
-}
-
-// Sync products from Catalog service and upsert into local Product table
-async function syncProductsFromCatalog() {
-    const catalogUrl = process.env.CATALOG_URL || "http://catalog:5000";
-    const maxAttempts = 5;
-
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        try {
-            console.log(`[WarehouseService] Fetching products from Catalog (${catalogUrl}) attempt ${attempt}`);
-            const res = await fetch(`${catalogUrl}/products`);
-            if (!res.ok) throw new Error(`Catalog returned ${res.status}`);
-            const products = await res.json();
-
-            for (const p of products) {
-                try {
-                    await dbService.upsertProduct(p);
-                } catch (err) {
-                    console.warn("[WarehouseService] upsertProduct failed for product", p.productId, err.message);
-                }
-            }
-
-            console.log("[WarehouseService] Catalog products synced to Warehouse");
-            return;
-        } catch (err) {
-            console.log(`[WarehouseService] Failed to fetch from Catalog (attempt ${attempt}):`, err.message);
-            if (attempt < maxAttempts) await new Promise((r) => setTimeout(r, 3000));
+app.get("/picklists/:orderId", async (req, res) => {
+    try {
+        const pickList = await dbService.getPickList(req.params.orderId);
+        if (pickList.length === 0) {
+            return res.status(404).json({ error: "No pick list for this order (yet)" });
         }
+        res.json(pickList);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
     }
+});
 
-    console.warn("[WarehouseService] Giving up syncing products from Catalog after multiple attempts");
+// Warehouse employee packed the order. Body: { "orderId": 1 }
+app.post("/package", async (req, res) => {
+    try {
+        const pkg = await dbService.packOrder(req.body.orderId);
+        bus.publish("order_packed", pkg);
+        res.status(201).json(pkg);
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message });
+    }
+});
+
+// ===== Start =====
+async function start() {
+    await bus.connect(SERVICE, "warehouse_service", SUBSCRIPTIONS, handleEvent);
+    app.listen(PORT, "0.0.0.0", () => console.log(`[${SERVICE}] Running on 0.0.0.0:${PORT}`));
 }
 
-// Create package
-const createPackage = async (orderId) => {
-    // Handle product movement
-    console.log(`[WarehouseService] Creating package...`);
-
-    //Create a package ready for shipment
-    const package = await dbService.createPackage(orderId);
-
-    // Data to send
-    dataToSend = {
-        orderId: orderId,
-        orderStatus: "Products picked"
-    }
-
-    // Publish event to the shipment service
-    await publishMessage("local_exchange", "package_created", dataToSend);
-
-    console.log(`[WarehouseService] Package created and event published`);
-
-    return package;
-}
-
-// Create a new channel
-async function createChannel(queueName, exchangeName, events) {
-    // Connect to rabbitMQ (retry until available, so we don't crash on a slow broker startup)
-    let connection;
-
-    for (let attempt = 1; ; attempt++) {
-        try {
-            connection = await amqp.connect(rabbitmqUrl);
-            break;
-        } catch (err) {
-            console.log(`[BusManager] RabbitMQ not ready (attempt ${attempt}), retrying in 3s...`);
-            await new Promise((r) => setTimeout(r, 3000));
-        }
-    }
-    console.log(`[BusManager] Connected to RabbitMQ`);
-
-    // Create a channel
-    rabbitmqChannel = await connection.createChannel();
-    console.log(`[BusManager] Channel created`);
-
-    // Fair dispatch: handle one message at a time.
-    await rabbitmqChannel.prefetch(1);
-
-    // Assert the exchange
-    await rabbitmqChannel.assertExchange(exchangeName, "direct", { durable: true });
-
-
-    // Assert the queue
-    await rabbitmqChannel.assertQueue(queueName, { durable: true });
-    console.log(`[BusManager] Queue asserted: ` + queueName);
-
-    // Subscribe to every event this service needs
-    for (const event of events) {
-        await rabbitmqChannel.bindQueue(
-            queueName,
-            exchangeName,
-            event
-        );
-
-        console.log(`[BusManager] Subscribed to ${event}`);
-    }
-}
-
-// Publish a message to the other channels
-async function publishMessage(exchange, event, data) {
-    rabbitmqChannel.publish(
-        exchange,
-        event,
-        Buffer.from(
-            JSON.stringify({
-                meta: {
-                    uuid: crypto.randomUUID(),
-                    event: event
-                },
-                data: data
-            })
-        ),
-        { persistent: true }
-    );
-}
+start();

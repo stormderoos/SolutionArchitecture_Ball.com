@@ -1,188 +1,120 @@
-const amqp = require("amqplib");
-const crypto = require("crypto");
+// Catalog service - upstream owner of products and suppliers.
+// It only PUBLISHES events (product_created, product_updated, supplier_registered,
+// supplier_verified); it does not need events from other services.
 const express = require("express");
+const bus = require("./messageBus");
+const pool = require("./db");
 const dbService = require("./dbService");
-const rabbitmqUrl = process.env.RABBITMQ_URL || "amqp://localhost";
 
-const exchangeName = "local_exchange";
-const queueName = "catalog_service";
-const routingKey = "catalog_service";
-let rabbitmqChannel = null;
-
-async function createChannel() {
-    // Retry until RabbitMQ is available, so we don't end up running without a
-    // channel (which would silently drop all product events to the downstreams).
-    let connection;
-    for (let attempt = 1; ; attempt++) {
-        try {
-            connection = await amqp.connect(rabbitmqUrl);
-            break;
-        } catch (err) {
-            console.log(`[CatalogService] RabbitMQ not ready (attempt ${attempt}), retrying in 3s...`);
-            await new Promise((r) => setTimeout(r, 3000));
-        }
-    }
-
-    rabbitmqChannel = await connection.createChannel();
-    await rabbitmqChannel.prefetch(1);
-    await rabbitmqChannel.assertExchange(exchangeName, "direct", { durable: true });
-    await rabbitmqChannel.assertQueue(queueName, { durable: true });
-    await rabbitmqChannel.bindQueue(queueName, exchangeName, routingKey);
-
-    rabbitmqChannel.consume(queueName, async (message) => {
-        if (!message) {
-            return;
-        }
-
-        try {
-            const json = JSON.parse(message.content.toString());
-            console.log(`[CatalogService] Received message: ${JSON.stringify(json)}`);
-        } catch (err) {
-            console.error("[CatalogService] Invalid message received", err);
-        }
-
-        rabbitmqChannel.ack(message);
-    });
-
-    console.log("[CatalogService] RabbitMQ channel created and queue bound");
-}
-
-async function publishEvent(event, job, data) {
-    if (!rabbitmqChannel) {
-        return;
-    }
-
-    const payload = {
-        meta: {
-            uuid: crypto.randomUUID(),
-            event,
-            job
-        },
-        data
-    };
-
-    rabbitmqChannel.publish(exchangeName, routingKey, Buffer.from(JSON.stringify(payload)), {
-        persistent: false
-    });
-}
-
-// Publish an event to a specific downstream service queue.
-async function publishToService(targetQueue, event, job, data) {
-    if (!rabbitmqChannel) {
-        return;
-    }
-
-    const payload = {
-        meta: {
-            uuid: crypto.randomUUID(),
-            event,
-            job
-        },
-        data
-    };
-
-    // Publish using the event as routing key so all downstreams bound to the
-    // event receive the message (consistent with other services).
-    rabbitmqChannel.publish(exchangeName, event, Buffer.from(JSON.stringify(payload)), {
-        persistent: true
-    });
-}
-
-// Catalog is the upstream owner of products. Order and Warehouse are downstream
-// contexts that keep a local product replica (keyed on the same productId).
-async function publishProductEvent(event, job, product) {
-    product.name ??= "Unnamed product";
-    product.price ??= 0;
-    product.weight ??= 0;
-    product.description ??= "Product description";
-    product.manufacturer ??= "Product manufacturer";
-    product.amountStored ??= 0;
-
-    await publishToService("order_service", event, job, product);
-    await publishToService("warehouse_service", event, job, product);
-}
+const SERVICE = "CatalogService";
+const PORT = process.env.PORT || 5000;
 
 const app = express();
+app.disable("x-powered-by");
 app.use(express.json());
-app.use(express.urlencoded({ extended: false }));
 app.use((req, res, next) => {
+    console.log(`[Web] ${req.method} ${req.originalUrl}`);
     res.set("Access-Control-Allow-Origin", "*");
     res.set("Access-Control-Allow-Headers", "*");
     res.set("Access-Control-Allow-Methods", "*");
     next();
 });
 
-app.get("/", (req, res) => {
-    res.json({ service: "catalog", status: "ok" });
+// NFR8: health check
+app.get("/health", async (req, res) => {
+    try {
+        await pool.query("SELECT 1");
+        res.json({ service: SERVICE, status: "ok", database: "up", messageBus: bus.isConnected() ? "up" : "down" });
+    } catch (err) {
+        res.status(503).json({ service: SERVICE, status: "error", error: err.message });
+    }
 });
 
+// ===== Products =====
 app.get("/products", async (req, res) => {
     try {
-        const products = await dbService.getAllProducts();
-        res.json(products);
+        res.json(await dbService.getAllProducts());
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
 });
 
-app.get("/suppliers", async (req, res) => {
+app.get("/products/:id", async (req, res) => {
     try {
-        const suppliers = await dbService.getAllSuppliersWithProducts();
-        res.json(suppliers);
+        res.json(await dbService.getProduct(req.params.id));
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(err.status || 500).json({ error: err.message });
     }
 });
 
+// A (verified) supplier adds a product.
+// Body: { "supplierId": 1, "name": "...", "price": 19.99, "weight": 0.5, "initialStock": 30, ... }
 app.post("/products", async (req, res) => {
     try {
         const product = await dbService.createProduct(req.body);
-        await publishProductEvent("product_created", "add_product", product);
+        bus.publish("product_created", product);
         res.status(201).json(product);
     } catch (err) {
-        res.status(400).json({ error: err.message });
-    }
-});
-
-app.post("/suppliers", async (req, res) => {
-    try {
-        const supplier = await dbService.createSupplier(req.body);
-        await publishEvent("supplier_created", "new_supplier", supplier);
-        res.status(201).json(supplier);
-    } catch (err) {
-        res.status(400).json({ error: err.message });
+        res.status(err.status || 500).json({ error: err.message });
     }
 });
 
 app.put("/products/:id", async (req, res) => {
     try {
-        const updatedProduct = await dbService.updateProduct(req.params.id, req.body);
-        await publishProductEvent("product_updated", "update_product", updatedProduct);
-        res.json(updatedProduct);
+        const product = await dbService.updateProduct(req.params.id, req.body);
+        bus.publish("product_updated", product);
+        res.json(product);
     } catch (err) {
-        res.status(400).json({ error: err.message });
+        res.status(err.status || 500).json({ error: err.message });
+    }
+});
+
+// ===== Suppliers =====
+app.get("/suppliers", async (req, res) => {
+    try {
+        res.json(await dbService.getAllSuppliersWithProducts());
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Register a new supplier (starts unverified). Body: { "name": "..." }
+app.post("/suppliers", async (req, res) => {
+    try {
+        const supplier = await dbService.createSupplier(req.body);
+        bus.publish("supplier_registered", supplier);
+        res.status(201).json(supplier);
+    } catch (err) {
+        res.status(err.status || 500).json({ error: err.message });
     }
 });
 
 app.put("/suppliers/:id", async (req, res) => {
     try {
-        const updatedSupplier = await dbService.updateSupplier(req.params.id, req.body);
-        await publishEvent("supplier_updated", "update_supplier", updatedSupplier);
-        res.json(updatedSupplier);
+        res.json(await dbService.updateSupplier(req.params.id, req.body));
     } catch (err) {
-        res.status(400).json({ error: err.message });
+        res.status(err.status || 500).json({ error: err.message });
     }
 });
 
-app.disable("x-powered-by");
-
-const port = process.env.PORT || 5000;
-app.listen(port, "0.0.0.0", async () => {
+// FR9: verify a supplier so it may add products
+app.post("/suppliers/:id/verify", async (req, res) => {
     try {
-        await createChannel();
+        const { supplier, changed } = await dbService.verifySupplier(req.params.id);
+        if (changed) {
+            bus.publish("supplier_verified", supplier);
+        }
+        res.json(supplier);
     } catch (err) {
-        console.error("[CatalogService] RabbitMQ connection failed", err.message);
+        res.status(err.status || 500).json({ error: err.message });
     }
-
-    console.log(`[CatalogService] Running on http://0.0.0.0:${port}`);
 });
+
+// ===== Start =====
+async function start() {
+    // The catalog only publishes, so it has no queue of its own
+    await bus.connect(SERVICE, null, [], null);
+    app.listen(PORT, "0.0.0.0", () => console.log(`[${SERVICE}] Running on 0.0.0.0:${PORT}`));
+}
+
+start();

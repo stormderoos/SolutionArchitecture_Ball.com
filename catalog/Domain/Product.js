@@ -1,17 +1,24 @@
+// Product in the catalog context: an article offered for sale in the webshop.
 class Product {
+    // Fields a supplier may send when adding a product
     static get allowedFields() {
-        return ["name", "price", "weight", "supplierId", "description", "manufacturer", "amountStored"];
+        return ["supplierId", "name", "description", "manufacturer", "price", "weight", "initialStock"];
     }
 
-    constructor({ productId, name, price, weight, supplierId, description, manufacturer, amountStored }) {
+    // Fields that may be changed afterwards (stock is owned by the warehouse)
+    static get updatableFields() {
+        return ["name", "description", "manufacturer", "price", "weight"];
+    }
+
+    constructor({ productId, supplierId, name, description, manufacturer, price, weight, initialStock }) {
         this.productId = productId ?? null;
+        this.supplierId = supplierId != null ? Number(supplierId) : null;
         this.name = name;
-        this.price = Number(price) || 0;
-        this.weight = Number(weight) || 0;
-        this.supplierId = supplierId ?? null;
         this.description = description ?? null;
         this.manufacturer = manufacturer ?? null;
-        this.amountStored = Number(amountStored) || 0;
+        this.price = Number(price) || 0;
+        this.weight = Number(weight) || 0;
+        this.initialStock = Number(initialStock) || 0;
     }
 
     static fromPayload(payload) {

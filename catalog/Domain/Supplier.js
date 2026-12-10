@@ -1,12 +1,14 @@
+// Supplier in the catalog context: a third party that may add products.
+// A new supplier starts unverified (FR9) and must be verified first.
 class Supplier {
     static get allowedFields() {
-        return ["name", "products"];
+        return ["name"];
     }
 
-    constructor({ supplierId, name, products = [] }) {
+    constructor({ supplierId, name, verified = false }) {
         this.supplierId = supplierId ?? null;
         this.name = name;
-        this.products = Array.isArray(products) ? products : [];
+        this.verified = Boolean(verified);
     }
 
     static fromPayload(payload) {

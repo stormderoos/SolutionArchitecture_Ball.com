@@ -1,236 +1,149 @@
 const db = require("./dbRepository");
 
+function httpError(status, message) {
+    const error = new Error(message);
+    error.status = status;
+    return error;
+}
+
 module.exports = {
-    // customer
+    // The public shape of a customer in events (published language)
+    toEvent(customer) {
+        return {
+            customerId: customer.customerId,
+            name: [customer.firstName, customer.lastName].filter(Boolean).join(" "),
+            companyName: customer.companyName || null,
+            address: customer.address || null,
+            phoneNumber: customer.phoneNumber || null
+        };
+    },
 
-    // Create customer
+    // ===== Customers =====
     async createCustomer(customer) {
-        try {
-            return await db.createCustomer(customer);
-        } catch (error) {
-            console.error("Error creating customer:", error);
-            throw error;
+        if (!customer.firstName || !customer.lastName) {
+            throw httpError(400, "firstName and lastName are required");
         }
+        return db.createCustomer({ ...customer, source: "manual" });
     },
 
-    // Get customer
     async getCustomer(customerId) {
-        try {
-            return await db.getCustomer(customerId);
-        } catch (error) {
-            console.error("Error getting customer:", error);
-            throw error;
-        }
+        return db.getCustomer(customerId);
     },
 
-    // Get all customers
     async getAllCustomers() {
-        try {
-            return await db.getAllCustomers();
-        } catch (error) {
-            console.error("Error getting customers:", error);
-            throw error;
-        }
+        return db.getAllCustomers();
     },
 
-    // Update customer
     async updateCustomer(customer) {
-        try {
-            return await db.updateCustomer(customer);
-        } catch (error) {
-            console.error("Error updating customer:", error);
-            throw error;
+        if (!customer.customerId || !(await db.getCustomer(customer.customerId))) {
+            throw httpError(404, `Customer ${customer.customerId} not found`);
         }
+        return db.updateCustomer(customer);
     },
 
-    // Delete customer
     async deleteCustomer(customerId) {
         try {
             return await db.deleteCustomer(customerId);
         } catch (error) {
-            console.error("Error deleting customer:", error);
-            throw error;
-        }
-    },
-
-    // Import a customer from csv, skipping it if it already exists
-    async importCustomerFromCsv(row) {
-        try {
-            const existing = await db.findCustomerByImportKey(
-                row.companyName,
-                row.firstName,
-                row.lastName,
-                row.phoneNumber
-            );
-
-            if (existing) {
-                return { customer: existing, imported: false };
+            if (error.code === "ER_ROW_IS_REFERENCED_2") {
+                throw httpError(409, "Customer has orders or tickets and cannot be deleted");
             }
-
-            const created = await db.createCustomer({
-                companyName: row.companyName,
-                firstName: row.firstName,
-                lastName: row.lastName,
-                phoneNumber: row.phoneNumber,
-                address: row.address,
-                source: "csv_import"
-            });
-
-            return { customer: created, imported: true };
-        } catch (error) {
-            console.error("Error importing customer from CSV:", error);
             throw error;
         }
     },
 
-    // CustomerOrder
-
-    // Record a new order against a customer (triggered by the order_created event)
-    async addOrder(customerId, orderId, orderStatus) {
-        try {
-            const customer = await db.getCustomer(customerId);
-
-            if (!customer) {
-                // logging in case the customer table is out of sync
-                console.error(
-                    `[CustomerService] Received order_created for unknown customerId: ${customerId}` +
-                    `Local CustomerServiceDB is out of sync with OrderServiceDB`
-                );
-                return null;
-            }
-
-            return await db.createCustomerOrder(customerId, orderId, orderStatus);
-        } catch (error) {
-            console.error("Error adding order to customer:", error);
-            throw error;
+    // Idempotent receiver for the CSV import: skip customers we already know
+    async importCustomer(customer) {
+        const existing = await db.findCustomerByImportKey(
+            customer.companyName,
+            customer.firstName,
+            customer.lastName,
+            customer.phoneNumber
+        );
+        if (existing) {
+            return { customer: existing, imported: false };
         }
+        return { customer: await db.createCustomer(customer), imported: true };
     },
 
-    // Update the status of an order
+    // ===== Order tracking view (FR6, FR10) =====
+    async trackNewOrder(order) {
+        const customer = await db.getCustomer(order.customerId);
+        if (!customer) {
+            throw new Error(`Order ${order.orderId} refers to unknown customer ${order.customerId}`);
+        }
+        await db.upsertCustomerOrder(order);
+    },
+
     async updateOrderStatus(orderId, orderStatus) {
-        try {
-            return await db.updateCustomerOrderStatus(orderId, orderStatus);
-        } catch (error) {
-            console.error("Error updating order status:", error);
-            throw error;
-        }
+        await db.updateCustomerOrderStatus(orderId, orderStatus);
     },
 
-    // Remove an order
-    async removeOrder(orderId) {
-        try {
-            return await db.deleteCustomerOrder(orderId);
-        } catch (error) {
-            console.error("Error removing order from customer:", error);
-            throw error;
-        }
+    async setShipmentInfo(orderId, carrier, trackingCode) {
+        await db.setShipmentInfo(orderId, carrier, trackingCode);
     },
 
-    // Get all orders tracked for a certain customer 
     async getOrdersByCustomerId(customerId) {
-        try {
-            return await db.getOrdersByCustomerId(customerId);
-        } catch (error) {
-            console.error("Error getting orders for customer:", error);
-            throw error;
-        }
+        return db.getOrdersByCustomerId(customerId);
     },
 
-    // Get the tracked status of one specific order
     async getOrderStatus(orderId) {
-        try {
-            return await db.getCustomerOrderByOrderId(orderId);
-        } catch (error) {
-            console.error("Error getting order status:", error);
-            throw error;
-        }
+        return db.getCustomerOrderByOrderId(orderId);
     },
 
-    // Tickets
+    // ===== Notifications (FR7) =====
+    // In this demo "sending" means storing the message and logging it; a real
+    // system would hand it to an e-mail/SMS provider here. Sent once per type.
+    async notify(customerId, orderId, type, message) {
+        if (await db.findNotification(orderId, type)) {
+            return;
+        }
+        await db.createNotification({ customerId, orderId, type, message });
+        console.log(`[Notification] to customer ${customerId}: ${message}`);
+    },
 
-    // Create support ticket
+    async getNotifications(customerId) {
+        return db.getNotificationsByCustomerId(customerId);
+    },
+
+    // ===== Tickets =====
     async createTicket(ticket) {
-        try {
-            const customer = await db.getCustomer(ticket.customerId);
-
-            if (!customer) {
-                throw new Error(`Cannot create ticket: customer ${ticket.customerId} does not exist`);
-            }
-
-            return await db.createTicket(ticket);
-        } catch (error) {
-            console.error("Error creating ticket:", error);
-            throw error;
+        const customer = await db.getCustomer(ticket.customerId);
+        if (!customer) {
+            throw httpError(400, `Cannot create ticket: customer ${ticket.customerId} does not exist`);
         }
+        if (!ticket.subject || !ticket.message) {
+            throw httpError(400, "subject and message are required");
+        }
+        return db.createTicket(ticket);
     },
 
-    // Get one ticket
     async getTicket(ticketId) {
-        try {
-            return await db.getTicket(ticketId);
-        } catch (error) {
-            console.error("Error getting ticket:", error);
-            throw error;
-        }
+        return db.getTicket(ticketId);
     },
 
-    // Get all tickets for customer
     async getTicketsByCustomerId(customerId) {
-        try {
-            return await db.getTicketsByCustomerId(customerId);
-        } catch (error) {
-            console.error("Error getting tickets for customer:", error);
-            throw error;
-        }
+        return db.getTicketsByCustomerId(customerId);
     },
 
-    // Get all tickets
     async getAllTickets() {
-        try {
-            return await db.getAllTickets();
-        } catch (error) {
-            console.error("Error getting all tickets:", error);
-            throw error;
-        }
+        return db.getAllTickets();
     },
 
-    // Answer a ticket (cs responds to customer's question)
     async answerTicket(ticketId, response) {
-        try {
-            return await db.answerTicket(ticketId, response);
-        } catch (error) {
-            console.error("Error answering ticket:", error);
-            throw error;
-        }
+        return db.answerTicket(ticketId, response);
     },
 
-    // Close a ticket
     async closeTicket(ticketId) {
-        try {
-            return await db.closeTicket(ticketId);
-        } catch (error) {
-            console.error("Error closing ticket:", error);
-            throw error;
-        }
+        return db.closeTicket(ticketId);
     },
 
-    // EventLogs
-
-    async createEventLog(eventLog) {
-        try {
-            return await db.createEventLog(eventLog);
-        } catch (error) {
-            console.error("Error creating event log:", error);
-            throw error;
-        }
+    // ===== Audit log =====
+    async createEventLog(name, description) {
+        return db.createEventLog({ name, description, date: new Date() });
     },
 
     async getEventLogs() {
-        try {
-            return await db.getEventLogs();
-        } catch (error) {
-            console.error("Error getting event logs:", error);
-            throw error;
-        }
+        return db.getEventLogs();
     }
 };

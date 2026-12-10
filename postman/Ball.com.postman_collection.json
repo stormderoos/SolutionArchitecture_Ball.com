@@ -1,588 +1,2391 @@
 {
   "info": {
-    "_postman_id": "65eb7e13-a52c-48e7-899d-e9b2073575ee",
     "name": "Ball.com",
-    "description": "Ball.com microservices — REST-endpoints per service plus een demo-scenario dat eventual consistency laat zien.\n\nServices die HTTP aanbieden:\n- order (write): http://localhost:5000\n- order-read: http://localhost:5010\n- payment: http://localhost:5001\n- catalog: http://localhost:5002\n- customer: http://localhost:5003\n- shipping: http://localhost:5004\n- warehouse: http://localhost:5100\n\nStart eerst de stack met `docker compose up --build`.",
-    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "_exporter_id": "49384083"
+    "description": "Run the folder 'Demo-scenario' top to bottom (Run folder). Requires a fresh start: docker compose down -v && docker compose up --build, then wait ~20 s for the customer import.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
-      "name": "Order service",
+      "name": "Demo-scenario",
+      "description": "",
       "item": [
         {
-          "name": "Create a order",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"order\": { \"customerId\": 1 },\n    \"products\": [\n        { \"productId\": 1, \"amount\": 5 },\n        { \"productId\": 2, \"amount\": 10 }\n    ]\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "http://localhost:5000/order",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5000",
-              "path": [ "order" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Update a order",
-          "request": {
-            "method": "PUT",
-            "header": [],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n    \"order\": { \"orderId\": 1, \"orderStatus\": \"Picking products\", \"customerId\": 1 },\n    \"products\": [\n        { \"productId\": 1, \"amount\": 5 },\n        { \"productId\": 2, \"amount\": 15 }\n    ]\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "http://localhost:5000/order",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5000",
-              "path": [ "order" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Get a order (read side)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5010/order/1",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5010",
-              "path": [ "order", "1" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Get all orders (read side)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5010/order",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5010",
-              "path": [ "order" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Delete a order",
-          "request": {
-            "method": "DELETE",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5000/order/1",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5000",
-              "path": [ "order", "1" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Get all event logs",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5010/event",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5010",
-              "path": [ "event" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Get external customer data (CSV/Excel)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5010/customerData",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5010",
-              "path": [ "customerData" ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "Catalog service",
-      "item": [
-        {
-          "name": "Get all products",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5002/products",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5002",
-              "path": [ "products" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Get suppliers with products",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5002/suppliers",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5002",
-              "path": [ "suppliers" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Create supplier",
-          "request": {
-            "method": "POST",
-            "header": [ { "key": "Content-Type", "value": "application/json" } ],
-            "body": {
-              "mode": "raw",
-              "raw": "{ \"name\": \"Trusted Sports Supplier\" }",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "http://localhost:5002/suppliers",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5002",
-              "path": [ "suppliers" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Add product (upstream -> Order & Warehouse)",
-          "request": {
-            "method": "POST",
-            "header": [ { "key": "Content-Type", "value": "application/json" } ],
-            "body": {
-              "mode": "raw",
-              "raw": "{ \"name\": \"Basketball\", \"price\": 19.99, \"weight\": 0.6, \"supplierId\": 1 }",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "http://localhost:5002/products",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5002",
-              "path": [ "products" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Update product",
-          "request": {
-            "method": "PUT",
-            "header": [ { "key": "Content-Type", "value": "application/json" } ],
-            "body": {
-              "mode": "raw",
-              "raw": "{ \"name\": \"Basketball Pro\", \"price\": 24.99 }",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "http://localhost:5002/products/4",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5002",
-              "path": [ "products", "4" ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "Payment service",
-      "item": [
-        {
-          "name": "Get all payments",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5001/payments",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5001",
-              "path": [ "payments" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Get payment by order id",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5001/payment/1",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5001",
-              "path": [ "payment", "1" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Process payment (manual)",
-          "request": {
-            "method": "POST",
-            "header": [ { "key": "Content-Type", "value": "application/json" } ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"order\": { \"orderId\": 1, \"customerId\": 1, \"paymentMethod\": \"forward\" },\n  \"products\": [ { \"productId\": 1, \"amount\": 2 } ]\n}",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "http://localhost:5001/payment/process",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5001",
-              "path": [ "payment", "process" ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "Warehouse service",
-      "item": [
-        {
-          "name": "Create a package (triggers shipment)",
-          "request": {
-            "method": "POST",
-            "header": [ { "key": "Content-Type", "value": "application/json" } ],
-            "body": {
-              "mode": "raw",
-              "raw": "{ \"orderId\": 1 }",
-              "options": { "raw": { "language": "json" } }
-            },
-            "url": {
-              "raw": "http://localhost:5100/package",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5100",
-              "path": [ "package" ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "Shipping service",
-      "item": [
-        {
-          "name": "Get all carriers",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5004/carrier",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5004",
-              "path": [ "carrier" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Get all shipments",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5004/shipment",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5004",
-              "path": [ "shipment" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Get shipment by order id",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5004/shipment/order/1",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5004",
-              "path": [ "shipment", "order", "1" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Ship shipment (manual)",
-          "request": {
-            "method": "PUT",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5004/shipment/1/ship",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5004",
-              "path": [ "shipment", "1", "ship" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Get shipping event logs",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5004/event",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5004",
-              "path": [ "event" ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "Customer service",
-      "item": [
-        {
-          "name": "Get all customers",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5003/customer",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5003",
-              "path": [ "customer" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Get customer by id",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5003/customer/1",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5003",
-              "path": [ "customer", "1" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Get orders of a customer",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5003/customer/1/orders",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5003",
-              "path": [ "customer", "1", "orders" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Get order status (tracking, FR6)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5003/order/1/status",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5003",
-              "path": [ "order", "1", "status" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "Get all tickets",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5003/ticket",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5003",
-              "path": [ "ticket" ]
-            }
-          },
-          "response": []
-        }
-      ]
-    },
-    {
-      "name": "Demo — eventual consistency",
-      "description": "Voer in volgorde uit. Stap 1 plaatst een order en slaat de orderId op in een collection-variabele. De services reageren asynchroon op de events, dus wacht 1-2 seconden tussen de stappen. Zo zie je de orderstatus 'meegroeien' met de events (eventual consistency): Order created -> (parallel) Paid / Picking products / Shipment pending -> na inpakken -> Shipped.",
-      "item": [
-        {
-          "name": "1. Plaats order",
-          "event": [
+          "name": "0. Health checks (NFR8)",
+          "description": "",
+          "item": [
             {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "const data = pm.response.json();",
-                  "if (data && data.orderId) pm.collectionVariables.set('orderId', data.orderId);",
-                  "console.log('Nieuwe orderId =', pm.collectionVariables.get('orderId'));"
-                ]
-              }
-            }
-          ],
-          "request": {
-            "method": "POST",
-            "header": [ { "key": "Content-Type", "value": "application/json" } ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"order\": { \"customerId\": 1 },\n  \"products\": [ { \"productId\": 1, \"amount\": 2 } ]\n}",
-              "options": { "raw": { "language": "json" } }
+              "name": "Health catalog",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{catalog}}/health",
+                  "host": [
+                    "{{catalog}}"
+                  ],
+                  "path": [
+                    "health"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"ok\", () => pm.expect(pm.response.json().status).to.eql(\"ok\"));"
+                    ]
+                  }
+                }
+              ]
             },
-            "url": {
-              "raw": "http://localhost:5000/order",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5000",
-              "path": [ "order" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "2. Bekijk betaling (aangemaakt door event)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5001/payment/{{orderId}}",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5001",
-              "path": [ "payment", "{{orderId}}" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "3. Bekijk order (status wordt 'Shipment pending')",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5010/order/{{orderId}}",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5010",
-              "path": [ "order", "{{orderId}}" ]
-            }
-          },
-          "response": []
-        },
-        {
-          "name": "4. Magazijn pakt order in",
-          "request": {
-            "method": "POST",
-            "header": [ { "key": "Content-Type", "value": "application/json" } ],
-            "body": {
-              "mode": "raw",
-              "raw": "{ \"orderId\": {{orderId}} }",
-              "options": { "raw": { "language": "json" } }
+            {
+              "name": "Health order",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{order}}/health",
+                  "host": [
+                    "{{order}}"
+                  ],
+                  "path": [
+                    "health"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"ok\", () => pm.expect(pm.response.json().status).to.eql(\"ok\"));"
+                    ]
+                  }
+                }
+              ]
             },
-            "url": {
-              "raw": "http://localhost:5100/package",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5100",
-              "path": [ "package" ]
+            {
+              "name": "Health orderRead",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{orderRead}}/health",
+                  "host": [
+                    "{{orderRead}}"
+                  ],
+                  "path": [
+                    "health"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"ok\", () => pm.expect(pm.response.json().status).to.eql(\"ok\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Health payment",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{payment}}/health",
+                  "host": [
+                    "{{payment}}"
+                  ],
+                  "path": [
+                    "health"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"ok\", () => pm.expect(pm.response.json().status).to.eql(\"ok\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Health warehouse",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{warehouse}}/health",
+                  "host": [
+                    "{{warehouse}}"
+                  ],
+                  "path": [
+                    "health"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"ok\", () => pm.expect(pm.response.json().status).to.eql(\"ok\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Health shipping",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{shipping}}/health",
+                  "host": [
+                    "{{shipping}}"
+                  ],
+                  "path": [
+                    "health"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"ok\", () => pm.expect(pm.response.json().status).to.eql(\"ok\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Health customer",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{customer}}/health",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "health"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"ok\", () => pm.expect(pm.response.json().status).to.eql(\"ok\"));"
+                    ]
+                  }
+                }
+              ]
             }
-          },
-          "response": []
+          ]
         },
         {
-          "name": "5. Bekijk verzending (Shipped)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5004/shipment/order/{{orderId}}",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5004",
-              "path": [ "shipment", "order", "{{orderId}}" ]
+          "name": "1. Catalog: leverancier en product (FR8, FR9)",
+          "description": "",
+          "item": [
+            {
+              "name": "Get products",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{catalog}}/products",
+                  "host": [
+                    "{{catalog}}"
+                  ],
+                  "path": [
+                    "products"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Register supplier (unverified)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{catalog}}/suppliers",
+                  "host": [
+                    "{{catalog}}"
+                  ],
+                  "path": [
+                    "suppliers"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"New Supplier BV\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                      "pm.collectionVariables.set(\"supplierId\", pm.response.json().supplierId);",
+                      "pm.test(\"starts unverified\", () => pm.expect(pm.response.json().verified).to.eql(false));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Add product with UNVERIFIED supplier -> 403",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{catalog}}/products",
+                  "host": [
+                    "{{catalog}}"
+                  ],
+                  "path": [
+                    "products"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"supplierId\": \"{{supplierId}}\",\n  \"name\": \"Basketball\",\n  \"price\": 24.99,\n  \"weight\": 0.6,\n  \"initialStock\": 30\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 403\", () => pm.response.to.have.status(403));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Verify supplier",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{catalog}}/suppliers/{{supplierId}}/verify",
+                  "host": [
+                    "{{catalog}}"
+                  ],
+                  "path": [
+                    "suppliers",
+                    "{{supplierId}}",
+                    "verify"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"verified\", () => pm.expect(pm.response.json().verified).to.eql(true));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Add product (verified supplier) -> product_created",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{catalog}}/products",
+                  "host": [
+                    "{{catalog}}"
+                  ],
+                  "path": [
+                    "products"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"supplierId\": \"{{supplierId}}\",\n  \"name\": \"Basketball\",\n  \"description\": \"Indoor basketball\",\n  \"manufacturer\": \"Ball Co\",\n  \"price\": 24.99,\n  \"weight\": 0.6,\n  \"initialStock\": 30\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                      "pm.collectionVariables.set(\"newProductId\", pm.response.json().productId);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Update product -> product_updated",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{catalog}}/products/{{newProductId}}",
+                  "host": [
+                    "{{catalog}}"
+                  ],
+                  "path": [
+                    "products",
+                    "{{newProductId}}"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"price\": 22.5\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Get suppliers with products",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{catalog}}/suppliers",
+                  "host": [
+                    "{{catalog}}"
+                  ],
+                  "path": [
+                    "suppliers"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Get one product",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{catalog}}/products/{{newProductId}}",
+                  "host": [
+                    "{{catalog}}"
+                  ],
+                  "path": [
+                    "products",
+                    "{{newProductId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Warehouse received the new product (eventual consistency)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{warehouse}}/items",
+                  "host": [
+                    "{{warehouse}}"
+                  ],
+                  "path": [
+                    "items"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Eventual consistency: give the other services time to process the events",
+                      "setTimeout(() => {}, 1500);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"new product with initial stock\", () => { const p = pm.response.json().find(i => i.productId == pm.collectionVariables.get(\"newProductId\")); pm.expect(p.amountStored).to.eql(30); });"
+                    ]
+                  }
+                }
+              ]
             }
-          },
-          "response": []
+          ]
         },
         {
-          "name": "6. Bekijk order (status is nu 'Shipped')",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "http://localhost:5010/order/{{orderId}}",
-              "protocol": "http",
-              "host": [ "localhost" ],
-              "port": "5010",
-              "path": [ "order", "{{orderId}}" ]
+          "name": "2. Klanten en externe integratie (EIP)",
+          "description": "",
+          "item": [
+            {
+              "name": "Result of the import from the external system",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{customer}}/customer/import/last",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "import",
+                    "last"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"import completed\", () => pm.expect(pm.response.json().status).to.eql(\"completed\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Run import again (idempotent: everything skipped, 2 invalid rows)",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{customer}}/customer/import",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "import"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"nothing new imported\", () => pm.expect(pm.response.json().imported).to.eql(0));",
+                      "pm.test(\"2 invalid rows to the Invalid Message Channel\", () => pm.expect(pm.response.json().invalid).to.eql(2));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Get all customers",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{customer}}/customer",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "customer"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Get customer 1",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{customer}}/customer/{{customerId}}",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "{{customerId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Create customer -> customer_created",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{customer}}/customer/create",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "create"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"firstName\": \"Demo\",\n  \"lastName\": \"Klant\",\n  \"companyName\": \"Avans\",\n  \"phoneNumber\": \"+31 76 5250500\",\n  \"address\": \"Hogeschoollaan 1, 4818 CR Breda\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                      "pm.collectionVariables.set(\"newCustomerId\", pm.response.json().customerId);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Update customer -> customer_updated",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{customer}}/customer/update",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "update"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": \"{{newCustomerId}}\",\n  \"firstName\": \"Demo\",\n  \"lastName\": \"Klant\",\n  \"companyName\": \"Avans\",\n  \"phoneNumber\": \"+31 76 5250500\",\n  \"address\": \"Lovensdijkstraat 61, 4818 AJ Breda\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
             }
-          },
-          "response": []
+          ]
+        },
+        {
+          "name": "3. Bestelling vooraf betaald: volledige keten",
+          "description": "",
+          "item": [
+            {
+              "name": "Place order with 0 products -> 400 (FR2)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{order}}/order",
+                  "host": [
+                    "{{order}}"
+                  ],
+                  "path": [
+                    "order"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"paymentMethod\": \"forward\",\n  \"products\": []\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 400\", () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Place order with unknown product -> 400",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{order}}/order",
+                  "host": [
+                    "{{order}}"
+                  ],
+                  "path": [
+                    "order"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"paymentMethod\": \"forward\",\n  \"products\": [\n    {\n      \"productId\": 999,\n      \"amount\": 1\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 400\", () => pm.response.to.have.status(400));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Place order (forward-pay) -> order_created",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{order}}/order",
+                  "host": [
+                    "{{order}}"
+                  ],
+                  "path": [
+                    "order"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"paymentMethod\": \"forward\",\n  \"products\": [\n    {\n      \"productId\": 1,\n      \"amount\": 2\n    },\n    {\n      \"productId\": 3,\n      \"amount\": 1\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                      "pm.collectionVariables.set(\"orderId\", pm.response.json().orderId);",
+                      "pm.test(\"price snapshot total\", () => pm.expect(pm.response.json().totalAmount).to.eql(24.73));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Read model right away (may still be behind)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{orderRead}}/order/{{orderId}}",
+                  "host": [
+                    "{{orderRead}}"
+                  ],
+                  "path": [
+                    "order",
+                    "{{orderId}}"
+                  ]
+                },
+                "description": "Directly after placing the order the read model can still show an older status (or 404): eventual consistency."
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "console.log(\"Status directly after placing:\", pm.response.code, pm.response.text());"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Read model after a moment: Picking products",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{orderRead}}/order/{{orderId}}",
+                  "host": [
+                    "{{orderRead}}"
+                  ],
+                  "path": [
+                    "order",
+                    "{{orderId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Eventual consistency: give the other services time to process the events",
+                      "setTimeout(() => {}, 2500);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"stock reserved, paid and picking\", () => pm.expect(pm.response.json().orderStatus).to.eql(\"Picking products\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Payment: Paid",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{payment}}/payment/{{orderId}}",
+                  "host": [
+                    "{{payment}}"
+                  ],
+                  "path": [
+                    "payment",
+                    "{{orderId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"paid\", () => pm.expect(pm.response.json().status).to.eql(\"Paid\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Pick list with locations (FR4)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{warehouse}}/picklists/{{orderId}}",
+                  "host": [
+                    "{{warehouse}}"
+                  ],
+                  "path": [
+                    "picklists",
+                    "{{orderId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"has location\", () => pm.expect(pm.response.json()[0].location).to.be.a(\"string\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Stock after reservation",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{warehouse}}/items",
+                  "host": [
+                    "{{warehouse}}"
+                  ],
+                  "path": [
+                    "items"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Pack order -> order_packed",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{warehouse}}/package",
+                  "host": [
+                    "{{warehouse}}"
+                  ],
+                  "path": [
+                    "package"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"orderId\": \"{{orderId}}\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 201\", () => pm.response.to.have.status(201));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Carrier quotes (FR5)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{shipping}}/carrier",
+                  "host": [
+                    "{{shipping}}"
+                  ],
+                  "path": [
+                    "carrier"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"at least 3 carriers\", () => pm.expect(pm.response.json().length).to.be.at.least(3));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Shipment: cheapest carrier chosen",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{shipping}}/shipment/order/{{orderId}}",
+                  "host": [
+                    "{{shipping}}"
+                  ],
+                  "path": [
+                    "shipment",
+                    "order",
+                    "{{orderId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Eventual consistency: give the other services time to process the events",
+                      "setTimeout(() => {}, 1500);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.collectionVariables.set(\"shipmentId\", pm.response.json().shipmentId);",
+                      "pm.test(\"shipped with DHL (cheapest)\", () => { pm.expect(pm.response.json().status).to.eql(\"Shipped\"); pm.expect(pm.response.json().carrierName).to.eql(\"DHL\"); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Get shipment by id",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{shipping}}/shipment/{{shipmentId}}",
+                  "host": [
+                    "{{shipping}}"
+                  ],
+                  "path": [
+                    "shipment",
+                    "{{shipmentId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Deliver shipment -> shipment_delivered",
+              "request": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{shipping}}/shipment/{{shipmentId}}/deliver",
+                  "host": [
+                    "{{shipping}}"
+                  ],
+                  "path": [
+                    "shipment",
+                    "{{shipmentId}}",
+                    "deliver"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Customer service: order status + tracking (FR6, FR10)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{customer}}/order/{{orderId}}/status",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "order",
+                    "{{orderId}}",
+                    "status"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Eventual consistency: give the other services time to process the events",
+                      "setTimeout(() => {}, 1500);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"delivered with tracking code\", () => { pm.expect(pm.response.json().orderStatus).to.eql(\"Delivered\"); pm.expect(pm.response.json().trackingCode).to.be.a(\"string\"); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Customer notifications (FR7)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{customer}}/customer/{{customerId}}/notifications",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "{{customerId}}",
+                    "notifications"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"confirmation and delivery message\", () => { const types = pm.response.json().filter(n => n.orderId == pm.collectionVariables.get(\"orderId\")).map(n => n.type); pm.expect(types).to.include(\"order_confirmation\"); pm.expect(types).to.include(\"delivered\"); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Orders of customer (customer service)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{customer}}/customer/{{customerId}}/orders",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "{{customerId}}",
+                    "orders"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Orders of customer (order read model)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{orderRead}}/order?customerId={{customerId}}",
+                  "host": [
+                    "{{orderRead}}"
+                  ],
+                  "path": [
+                    "order?customerId={{customerId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Event sourcing: history + rebuilt state",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{order}}/order/{{orderId}}/history",
+                  "host": [
+                    "{{order}}"
+                  ],
+                  "path": [
+                    "order",
+                    "{{orderId}}",
+                    "history"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"state rebuilt from events = Delivered\", () => pm.expect(pm.response.json().reconstructedState.orderStatus).to.eql(\"Delivered\"));",
+                      "pm.test(\"7 events (created + 6 status changes)\", () => pm.expect(pm.response.json().eventCount).to.eql(7));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Cancel a delivered order -> 409",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{order}}/order/{{orderId}}/cancel",
+                  "host": [
+                    "{{order}}"
+                  ],
+                  "path": [
+                    "order",
+                    "{{orderId}}",
+                    "cancel"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 409\", () => pm.response.to.have.status(409));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "4. Achteraf betalen",
+          "description": "",
+          "item": [
+            {
+              "name": "Place order (after-pay)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{order}}/order",
+                  "host": [
+                    "{{order}}"
+                  ],
+                  "path": [
+                    "order"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"paymentMethod\": \"after\",\n  \"products\": [\n    {\n      \"productId\": 2,\n      \"amount\": 1\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                      "pm.collectionVariables.set(\"afterPayOrderId\", pm.response.json().orderId);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Payment: Invoiced, picking already started",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{payment}}/payment/{{afterPayOrderId}}",
+                  "host": [
+                    "{{payment}}"
+                  ],
+                  "path": [
+                    "payment",
+                    "{{afterPayOrderId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Eventual consistency: give the other services time to process the events",
+                      "setTimeout(() => {}, 2500);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"invoiced\", () => pm.expect(pm.response.json().status).to.eql(\"Invoiced\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Customer pays the invoice",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{payment}}/payment/{{afterPayOrderId}}/pay",
+                  "host": [
+                    "{{payment}}"
+                  ],
+                  "path": [
+                    "payment",
+                    "{{afterPayOrderId}}",
+                    "pay"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"paid\", () => pm.expect(pm.response.json().status).to.eql(\"Paid\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "All payments",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{payment}}/payments",
+                  "host": [
+                    "{{payment}}"
+                  ],
+                  "path": [
+                    "payments"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "5. Niet op voorraad en annuleren",
+          "description": "",
+          "item": [
+            {
+              "name": "Place order larger than the stock (FR3)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{order}}/order",
+                  "host": [
+                    "{{order}}"
+                  ],
+                  "path": [
+                    "order"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"paymentMethod\": \"forward\",\n  \"products\": [\n    {\n      \"productId\": 2,\n      \"amount\": 1000\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                      "pm.collectionVariables.set(\"noStockOrderId\", pm.response.json().orderId);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Order is cancelled by stock_reservation_failed",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{orderRead}}/order/{{noStockOrderId}}",
+                  "host": [
+                    "{{orderRead}}"
+                  ],
+                  "path": [
+                    "order",
+                    "{{noStockOrderId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Eventual consistency: give the other services time to process the events",
+                      "setTimeout(() => {}, 2500);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"cancelled\", () => pm.expect(pm.response.json().orderStatus).to.eql(\"Cancelled\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Place order to cancel",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{order}}/order",
+                  "host": [
+                    "{{order}}"
+                  ],
+                  "path": [
+                    "order"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"paymentMethod\": \"forward\",\n  \"products\": [\n    {\n      \"productId\": 1,\n      \"amount\": 5\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                      "pm.collectionVariables.set(\"cancelOrderId\", pm.response.json().orderId);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Cancel order -> order_cancelled",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{order}}/order/{{cancelOrderId}}/cancel",
+                  "host": [
+                    "{{order}}"
+                  ],
+                  "path": [
+                    "order",
+                    "{{cancelOrderId}}",
+                    "cancel"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Eventual consistency: give the other services time to process the events",
+                      "setTimeout(() => {}, 2000);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Payment refunded",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{payment}}/payment/{{cancelOrderId}}",
+                  "host": [
+                    "{{payment}}"
+                  ],
+                  "path": [
+                    "payment",
+                    "{{cancelOrderId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Eventual consistency: give the other services time to process the events",
+                      "setTimeout(() => {}, 1500);"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"refunded\", () => pm.expect(pm.response.json().status).to.eql(\"Refunded\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Stock released",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{warehouse}}/picklists/{{cancelOrderId}}",
+                  "host": [
+                    "{{warehouse}}"
+                  ],
+                  "path": [
+                    "picklists",
+                    "{{cancelOrderId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"released\", () => pm.expect(pm.response.json()[0].status).to.eql(\"Released\"));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Restock a product",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{warehouse}}/items/2/restock",
+                  "host": [
+                    "{{warehouse}}"
+                  ],
+                  "path": [
+                    "items",
+                    "2",
+                    "restock"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"amount\": 25\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "All pick lists",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{warehouse}}/picklists",
+                  "host": [
+                    "{{warehouse}}"
+                  ],
+                  "path": [
+                    "picklists"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "All shipments",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{shipping}}/shipment",
+                  "host": [
+                    "{{shipping}}"
+                  ],
+                  "path": [
+                    "shipment"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Shipping audit log",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{shipping}}/event",
+                  "host": [
+                    "{{shipping}}"
+                  ],
+                  "path": [
+                    "event"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "6. Nieuwe klant bestelt (replica via events)",
+          "description": "",
+          "item": [
+            {
+              "name": "Order for the customer created in step 2",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{order}}/order",
+                  "host": [
+                    "{{order}}"
+                  ],
+                  "path": [
+                    "order"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": \"{{newCustomerId}}\",\n  \"paymentMethod\": \"forward\",\n  \"products\": [\n    {\n      \"productId\": \"{{newProductId}}\",\n      \"amount\": 1\n    }\n  ]\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 201\", () => pm.response.to.have.status(201));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "7. Klantenservice: tickets",
+          "description": "",
+          "item": [
+            {
+              "name": "Create ticket",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{customer}}/ticket/create",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "ticket",
+                    "create"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"orderId\": \"{{orderId}}\",\n  \"subject\": \"Waar is mijn pakket?\",\n  \"message\": \"Ik wil graag weten wanneer mijn bestelling komt.\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 201\", () => pm.response.to.have.status(201));",
+                      "pm.collectionVariables.set(\"ticketId\", pm.response.json().ticketId);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "All tickets",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{customer}}/ticket",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "ticket"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Tickets of customer",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{customer}}/customer/{{customerId}}/tickets",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "{{customerId}}",
+                    "tickets"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Answer ticket",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{customer}}/ticket/{{ticketId}}/answer",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "ticket",
+                    "{{ticketId}}",
+                    "answer"
+                  ]
+                },
+                "description": "",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"response\": \"Uw pakket is geleverd, zie de trackingcode.\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Get ticket",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{customer}}/ticket/{{ticketId}}",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "ticket",
+                    "{{ticketId}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Close ticket",
+              "request": {
+                "method": "PUT",
+                "header": [],
+                "url": {
+                  "raw": "{{customer}}/ticket/{{ticketId}}/close",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "ticket",
+                    "{{ticketId}}",
+                    "close"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Customer service audit log",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{customer}}/event",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "event"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "8. Event sourcing: read model herbouwen",
+          "description": "",
+          "item": [
+            {
+              "name": "All orders in the read model",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{orderRead}}/order",
+                  "host": [
+                    "{{orderRead}}"
+                  ],
+                  "path": [
+                    "order"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Replay the event store onto the bus",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{order}}/order/replay",
+                  "host": [
+                    "{{order}}"
+                  ],
+                  "path": [
+                    "order",
+                    "replay"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Re-sync customer replicas",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{customer}}/customer/republish",
+                  "host": [
+                    "{{customer}}"
+                  ],
+                  "path": [
+                    "customer",
+                    "republish"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status 200\", () => pm.response.to.have.status(200));"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
         }
       ]
     }
   ],
   "variable": [
-    { "key": "orderId", "value": "" }
+    {
+      "key": "catalog",
+      "value": "http://localhost:5002"
+    },
+    {
+      "key": "order",
+      "value": "http://localhost:5000"
+    },
+    {
+      "key": "orderRead",
+      "value": "http://localhost:5010"
+    },
+    {
+      "key": "payment",
+      "value": "http://localhost:5001"
+    },
+    {
+      "key": "warehouse",
+      "value": "http://localhost:5100"
+    },
+    {
+      "key": "shipping",
+      "value": "http://localhost:5004"
+    },
+    {
+      "key": "customer",
+      "value": "http://localhost:5003"
+    },
+    {
+      "key": "customerId",
+      "value": "1"
+    },
+    {
+      "key": "supplierId",
+      "value": ""
+    },
+    {
+      "key": "newProductId",
+      "value": ""
+    },
+    {
+      "key": "newCustomerId",
+      "value": ""
+    },
+    {
+      "key": "orderId",
+      "value": ""
+    },
+    {
+      "key": "afterPayOrderId",
+      "value": ""
+    },
+    {
+      "key": "noStockOrderId",
+      "value": ""
+    },
+    {
+      "key": "cancelOrderId",
+      "value": ""
+    },
+    {
+      "key": "shipmentId",
+      "value": ""
+    },
+    {
+      "key": "ticketId",
+      "value": ""
+    }
   ]
 }

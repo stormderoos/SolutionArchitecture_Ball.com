@@ -77,33 +77,53 @@ module.exports = {
         return { customerId };
     },
 
-    //== CustomerOrder table
+    //== CustomerOrder table (read model for tracking, built from events)
 
-    // Create a local order record tied to a customer
-    async createCustomerOrder(customerId, orderId, orderStatus) {
+    // Add an order to the tracking view. Idempotent (event may arrive twice).
+    async upsertCustomerOrder(order) {
         await db.query(
-            "INSERT INTO CustomerOrder (orderId, customerId, orderStatus) VALUES (?, ?, ?)",
-            [orderId, customerId, orderStatus]
+            "INSERT INTO CustomerOrder (orderId, customerId, orderStatus, totalAmount, updatedAt) VALUES (?, ?, ?, ?, ?) " +
+            "ON DUPLICATE KEY UPDATE customerId = VALUES(customerId), totalAmount = VALUES(totalAmount)",
+            [order.orderId, order.customerId, order.orderStatus, order.totalAmount, new Date()]
         );
-
-        return { orderId, customerId, orderStatus };
     },
 
-    // Update the status of a local order record
+    // Update the status of a tracked order
     async updateCustomerOrderStatus(orderId, orderStatus) {
         await db.query(
-            "UPDATE CustomerOrder SET orderStatus = ? WHERE orderId = ?",
-            [orderStatus, orderId]
+            "UPDATE CustomerOrder SET orderStatus = ?, updatedAt = ? WHERE orderId = ?",
+            [orderStatus, new Date(), orderId]
         );
-
-        return { orderId, orderStatus };
     },
 
-    // Delete a local order record
-    async deleteCustomerOrder(orderId) {
-        await db.query("DELETE FROM CustomerOrder WHERE orderId = ?", [orderId]);
+    // Store the carrier and tracking code of a shipped order
+    async setShipmentInfo(orderId, carrier, trackingCode) {
+        await db.query(
+            "UPDATE CustomerOrder SET carrier = ?, trackingCode = ?, updatedAt = ? WHERE orderId = ?",
+            [carrier, trackingCode, new Date(), orderId]
+        );
+    },
 
-        return { orderId };
+    //== Notification table (FR7)
+
+    async createNotification(notification) {
+        await db.query(
+            "INSERT INTO Notification (customerId, orderId, type, message, createdAt) VALUES (?, ?, ?, ?, ?)",
+            [notification.customerId, notification.orderId, notification.type, notification.message, new Date()]
+        );
+    },
+
+    async findNotification(orderId, type) {
+        const [rows] = await db.query("SELECT * FROM Notification WHERE orderId = ? AND type = ?", [orderId, type]);
+        return rows[0] || null;
+    },
+
+    async getNotificationsByCustomerId(customerId) {
+        const [rows] = await db.query(
+            "SELECT * FROM Notification WHERE customerId = ? ORDER BY notificationId DESC",
+            [customerId]
+        );
+        return rows;
     },
 
     // Get all orders for a customer

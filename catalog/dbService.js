@@ -2,95 +2,105 @@ const db = require("./dbRepository");
 const Product = require("./Domain/Product");
 const Supplier = require("./Domain/Supplier");
 
-function validateAllowedFields(payload, entityClass, entityName) {
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-        throw new Error(`${entityName} data must be an object`);
-    }
+function httpError(status, message) {
+    const error = new Error(message);
+    error.status = status;
+    return error;
+}
 
-    const allowedFields = entityClass.allowedFields || [];
+// Reject fields that are not part of the contract
+function validateAllowedFields(payload, allowedFields, entityName) {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw httpError(400, `${entityName} data must be an object`);
+    }
     const invalidFields = Object.keys(payload).filter((field) => !allowedFields.includes(field));
     if (invalidFields.length > 0) {
-        throw new Error(`Unexpected field(s) in ${entityName} data: ${invalidFields.join(", ")}`);
+        throw httpError(400, `Unexpected field(s) in ${entityName} data: ${invalidFields.join(", ")}`);
     }
-}
-
-function validateProductDomain(product) {
-    const productModel = Product.fromPayload(product);
-
-    if (!productModel.name) {
-        throw new Error("Product name is required");
-    }
-
-    if (!productModel.supplierId) {
-        throw new Error("Product must be assigned to an existing supplier (supplierId is required)");
-    }
-
-    if (!db.supplierExists(productModel.supplierId)) {
-        throw new Error(`Supplier id ${productModel.supplierId} does not exist`);
-    }
-
-    return productModel;
-}
-
-function validateSupplierDomain(supplier) {
-    const supplierModel = Supplier.fromPayload(supplier);
-
-    if (!supplierModel.name) {
-        throw new Error("Supplier name is required");
-    }
-
-    return supplierModel;
 }
 
 module.exports = {
+    // ===== Products =====
     async getAllProducts() {
         return db.getAllProducts();
     },
 
+    async getProduct(productId) {
+        const product = await db.getProduct(productId);
+        if (!product) {
+            throw httpError(404, `Product ${productId} does not exist`);
+        }
+        return product;
+    },
+
+    // FR8 + FR9: a supplier adds a product; only verified suppliers may do so
+    async createProduct(payload) {
+        validateAllowedFields(payload, Product.allowedFields, "product");
+        const product = Product.fromPayload(payload);
+
+        if (!product.name) {
+            throw httpError(400, "Product name is required");
+        }
+        if (product.price <= 0) {
+            throw httpError(400, "Product price must be greater than 0");
+        }
+        if (!product.supplierId) {
+            throw httpError(400, "supplierId is required");
+        }
+
+        const supplier = await db.getSupplier(product.supplierId);
+        if (!supplier) {
+            throw httpError(400, `Supplier ${product.supplierId} does not exist`);
+        }
+        if (!supplier.verified) {
+            throw httpError(403, `Supplier ${supplier.name} is not verified yet and may not add products`);
+        }
+
+        return db.createProduct(product);
+    },
+
+    async updateProduct(productId, payload) {
+        validateAllowedFields(payload, Product.updatableFields, "product");
+        const existing = await this.getProduct(productId);
+        const updated = Product.fromPayload({ ...existing, ...payload });
+        return db.updateProduct(productId, updated);
+    },
+
+    // ===== Suppliers =====
     async getAllSuppliersWithProducts() {
-        return db.getAllSuppliersWithProducts();
-    },
-
-    async createProduct(product) {
-        validateAllowedFields(product, Product, "product");
-
-        const productModel = validateProductDomain(product);
-        return db.createProduct(productModel, productModel.supplierId);
-    },
-
-    async createSupplier(supplier) {
-        validateAllowedFields(supplier, Supplier, "supplier");
-
-        const supplierModel = validateSupplierDomain(supplier);
-
-        const productIds = Array.isArray(supplierModel.products) ? supplierModel.products : [];
-
-        for (const productId of productIds) {
-            if (!db.getProductById(productId)) {
-                throw new Error(`Product id ${productId} does not exist`);
-            }
+        const suppliers = await db.getAllSuppliers();
+        for (const supplier of suppliers) {
+            supplier.products = await db.getProductsBySupplier(supplier.supplierId);
         }
-
-        return db.createSupplier(supplierModel, productIds);
+        return suppliers;
     },
 
-    async updateProduct(productId, updates) {
-        if (!productId) {
-            throw new Error("Product id is required");
+    async createSupplier(payload) {
+        validateAllowedFields(payload, Supplier.allowedFields, "supplier");
+        const supplier = Supplier.fromPayload(payload);
+        if (!supplier.name) {
+            throw httpError(400, "Supplier name is required");
         }
-
-        validateAllowedFields(updates || {}, Product, "product");
-        const productModel = Product.fromPayload({ productId, ...(updates || {}) });
-        return db.updateProduct(productId, productModel);
+        return db.createSupplier(supplier);
     },
 
-    async updateSupplier(supplierId, updates) {
-        if (!supplierId) {
-            throw new Error("Supplier id is required");
+    async updateSupplier(supplierId, payload) {
+        validateAllowedFields(payload, Supplier.allowedFields, "supplier");
+        if (!(await db.getSupplier(supplierId))) {
+            throw httpError(404, `Supplier ${supplierId} does not exist`);
         }
+        return db.updateSupplier(supplierId, Supplier.fromPayload(payload));
+    },
 
-        validateAllowedFields(updates || {}, Supplier, "supplier");
-        const supplierModel = Supplier.fromPayload({ supplierId, ...(updates || {}) });
-        return db.updateSupplier(supplierId, supplierModel);
+    // FR9: Ball.com verifies a new supplier (verification process)
+    async verifySupplier(supplierId) {
+        const supplier = await db.getSupplier(supplierId);
+        if (!supplier) {
+            throw httpError(404, `Supplier ${supplierId} does not exist`);
+        }
+        if (supplier.verified) {
+            return { supplier, changed: false };
+        }
+        return { supplier: await db.verifySupplier(supplierId), changed: true };
     }
 };
