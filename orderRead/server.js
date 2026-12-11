@@ -1,225 +1,76 @@
-// Imports
-const amqp = require("amqplib");
+// Order read service - READ side (queries) of the order context (CQRS).
+// It has its own database (OrderServiceReadDB) that is filled ONLY by projecting
+// the events the write side publishes. All queries read from that projection.
 const express = require("express");
-const rabbitmqUrl = process.env.RABBITMQ_URL || "amqp://localhost";
+const bus = require("./messageBus");
+const pool = require("./db");
 const dbService = require("./dbService");
-const excelReader = require("./excelReader");
 
-// Global variables
-let rabbitmqChannel = null;
+const SERVICE = "OrderReadService";
+const PORT = 5010;
 
-// Main application loop
-const run = async () => {
-    // Order events this read side subscribes to (to build its projection)
-    const events = [
-        "order_created",
-        "order_updated",
-        "order_status_updated",
-        "order_deleted"
-    ]
+const SUBSCRIPTIONS = ["order_created", "order_status_updated"];
 
-    await createChannel("order_read_service", "local_exchange", events);
+// ===== Incoming events -> projections =====
+async function handleEvent(event, data) {
+    if (event === "order_created") {
+        await dbService.projectOrderCreated(data);
+    } else if (event === "order_status_updated") {
+        await dbService.projectStatusUpdated(data);
+    }
+}
 
-    // Consume messages
-    rabbitmqChannel.consume("order_read_service", async (message) => {
-        const json = JSON.parse(message.content.toString());
-
-        console.log(`[OrderReadService] [${json.meta.uuid}] Received: ${JSON.stringify(json)}`);
-
-        try {
-            // Handel incomming messages
-            await handelMessage(json);
-        } catch (error) {
-            // Log the error but do not crash the process or requeue forever (no poison-message loop)
-            console.error(`[OrderReadService] Error handling message ${json.meta.uuid}:`, error);
-        } finally {
-            // Always remove the message from the queue
-            rabbitmqChannel.ack(message);
-        }
-    });
-};
-
-run();
-
-// Setup the Express app
+// ===== HTTP API (queries only) =====
 const app = express();
-
-// Trust proxy
-app.enable("trust proxy");
-
-// Enable body parsers
+app.disable("x-powered-by");
 app.use(express.json());
-app.use(express.text());
-app.use(express.urlencoded({ extended: false }));
-
-// Request logger
 app.use((req, res, next) => {
-    console.log(`[Web]: ${req.originalUrl}`);
-    next();
-});
-
-// Allow CORS
-app.use((req, res, next) => {
+    console.log(`[Web] ${req.method} ${req.originalUrl}`);
     res.set("Access-Control-Allow-Origin", "*");
     res.set("Access-Control-Allow-Headers", "*");
     res.set("Access-Control-Allow-Methods", "*");
     next();
 });
 
-// Api routes
-// Get an order
-app.get("/order/:id", async (req, res) => {
+// NFR8: health check
+app.get("/health", async (req, res) => {
     try {
-        console.log("[OrderService] Order get: ", req.params.id);
-        const result = await getOrder(req.params.id);
-        res.json(result);
+        await pool.query("SELECT 1");
+        res.json({ service: SERVICE, status: "ok", database: "up", messageBus: bus.isConnected() ? "up" : "down" });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(503).json({ service: SERVICE, status: "error", error: err.message });
     }
 });
 
-// Get all orders
+// All orders (optionally ?customerId=1)
 app.get("/order", async (req, res) => {
     try {
-        console.log("[OrderService] Order get all");
-        const result = await dbService.getAllOrders();
-        res.json(result);
+        const orders = req.query.customerId
+            ? await dbService.getOrdersByCustomer(req.query.customerId)
+            : await dbService.getAllOrders();
+        res.json(orders);
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
 });
 
-// Get all stored order events
-app.get("/event", async (req, res) => {
+// One order
+app.get("/order/:id", async (req, res) => {
     try {
-        const result = await dbService.getEvents();
-        res.json(result);
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
-});
-
-// Get external data
-app.get("/customerData", async (req, res) => {
-    try {
-        const customers = await excelReader.readExcelFile(0);
-        res.json(customers);
-    } catch (err) {
-        res.status(500).json({ error: "Failed to read customer data" });
-    }
-});
-
-// Disable powered by header for security reasons
-app.disable("x-powered-by");
-
-// Start listening on port
-app.listen(5010, "0.0.0.0", async () => {
-    console.log(`[App] Running on: 0.0.0.0:` + 5010);
-});
-
-// Functions
-// Get a order
-async function getOrder(orderId) {
-    console.log(`[OrderService] Getting order ${orderId}`);
-
-    // Get the order from the database
-    const order = await dbService.getOrder(orderId);
-    console.log(`Order: ${order}`);
-
-    return order;
-}
-
-// Get all orders
-async function getAllOrders() {
-    console.log(`[OrderService] Getting all orders`);
-
-    // Get the order from the database
-    const orders = await dbService.getAllOrders();
-    console.log(`Orders: ${orders}`);
-
-    return orders;
-}
-
-// Create a new channel
-async function createChannel(queueName, exchangeName, events) {
-    // Connect to rabbitMQ (retry until available, so we don't crash on a slow broker startup)
-    let connection;
-
-    for (let attempt = 1; ; attempt++) {
-        try {
-            connection = await amqp.connect(rabbitmqUrl);
-            break;
-        } catch (err) {
-            console.log(`[BusManager] RabbitMQ not ready (attempt ${attempt}), retrying in 3s...`);
-            await new Promise((r) => setTimeout(r, 3000));
+        const order = await dbService.getOrder(req.params.id);
+        if (!order) {
+            return res.status(404).json({ error: "Order not found (yet) in the read model" });
         }
+        res.json(order);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
     }
-    console.log(`[BusManager] Connected to RabbitMQ`);
+});
 
-    // Create a channel
-    rabbitmqChannel = await connection.createChannel();
-    console.log(`[BusManager] Channel created`);
-
-    // Fair dispatch: handle one message at a time.
-    await rabbitmqChannel.prefetch(1);
-
-    // Assert the exchange
-    await rabbitmqChannel.assertExchange(exchangeName, "direct", { durable: true });
-
-
-    // Assert the queue
-    await rabbitmqChannel.assertQueue(queueName, { durable: true });
-    console.log(`[BusManager] Queue asserted: ` + queueName);
-
-    // Subscribe to every event this service needs
-    for (const event of events) {
-        await rabbitmqChannel.bindQueue(
-            queueName,
-            exchangeName,
-            event
-        );
-
-        console.log(`[BusManager] Subscribed to ${event}`);
-    }
+// ===== Start =====
+async function start() {
+    await bus.connect(SERVICE, "order_read_service", SUBSCRIPTIONS, handleEvent);
+    app.listen(PORT, "0.0.0.0", () => console.log(`[${SERVICE}] Running on 0.0.0.0:${PORT}`));
 }
 
-// Publish a message to the other channels
-async function publishMessage(exchange, event, data, log) {
-    rabbitmqChannel.publish(
-        exchange,
-        event,
-        Buffer.from(
-            JSON.stringify({
-                meta: {
-                    uuid: crypto.randomUUID(),
-                    event: event
-                },
-                data: data,
-                log: log
-            })
-        ),
-        { persistent: true }
-    );
-}
-
-// Handel incomming messages
-// CQRS: the read side projects the order events (published by the write side) into
-// its own read model. The queries above read from that projection.
-// CQRS: the read side projects the order events (published by the write side)
-// into its own read model. Every query in this service reads from that projection.
-async function handelMessage(json) {
-    const event = json.meta.event;
-    const data = json.data;
-
-    if (event === "order_created") {
-        await dbService.projectOrderCreated(data, json.meta);
-    } else if (event === "order_updated") {
-        await dbService.projectOrderUpdated(data, json.meta);
-    } else if (event === "order_status_updated") {
-        await dbService.projectStatusChanged(data, json.meta);
-    } else if (event === "order_deleted") {
-        await dbService.projectOrderDeleted(data, json.meta);
-    }
-
-    console.log(`[OrderReadService] Projected '${event}' for order ${data.orderId}`);
-}
+start();

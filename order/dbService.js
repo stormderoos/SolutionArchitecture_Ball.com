@@ -1,287 +1,203 @@
 const db = require("./dbRepository");
 
-// Canonical order lifecycle. The index is the progression rank of a status.
-// The order aggregate may only move its status FORWARD along this flow, never back.
-// This keeps the final status deterministic even though independent services
-// (payment -> "Paid", warehouse -> "Picking products"/"Products picked",
-//  shipping -> "Shipment pending"/"Shipped") report back concurrently.
-const ORDER_STATUS_FLOW = [
-    "Order created",
-    "Paid",
-    "Picking products",
-    "Products picked",
-    "Shipment pending",
-    "Shipped",
-    "Delivered"
-];
+// ===== Order aggregate rules =====
 
-// Return the progression rank of a status (-1 for unknown statuses).
-function statusRank(status) {
-    return ORDER_STATUS_FLOW.indexOf(status);
+// Case: an order contains one to twenty different items
+const MIN_ITEMS = 1;
+const MAX_ITEMS = 20;
+const PAYMENT_METHODS = ["forward", "after"];
+
+// Lifecycle of an order. The number is the progression rank: the status may only
+// move forward. "Paid" (forward-pay) and "Invoiced" (after-pay) are alternatives
+// on the same step. "Cancelled" is a final status, allowed until the order ships.
+const STATUS_RANK = {
+    "Order created": 0,
+    "Stock reserved": 1,
+    "Paid": 2,
+    "Invoiced": 2,
+    "Picking products": 3,
+    "Packed": 4,
+    "Shipped": 5,
+    "Delivered": 6
+};
+const CANCELLED = "Cancelled";
+
+// Which incoming domain event moves the order to which status. Other services
+// only announce what happened in THEIR context; the order service itself decides
+// what that means for the order (the status is not sent by other services).
+const EVENT_TO_STATUS = {
+    stock_reserved: "Stock reserved",
+    stock_reservation_failed: CANCELLED,
+    payment_completed: "Paid",
+    payment_deferred: "Invoiced",
+    picking_started: "Picking products",
+    order_packed: "Packed",
+    shipment_dispatched: "Shipped",
+    shipment_delivered: "Delivered"
+};
+
+function validationError(message) {
+    const error = new Error(message);
+    error.status = 400;
+    return error;
 }
 
-// Event sourcing: rebuild an order's current state PURELY by replaying its events.
-// This is what makes the events the source of truth (Fowler's test: you can throw
-// away the Orders snapshot and reconstruct the state from the event log alone).
+// Event sourcing: rebuild the state of an order PURELY from its events.
+// The Orders table is only a snapshot; you could delete it and rebuild it from here.
 function replayEvents(events) {
     let state = null;
+
     for (const ev of events) {
         const data = typeof ev.data === "string" ? JSON.parse(ev.data) : (ev.data || {});
+
         if (ev.eventType === "OrderCreated") {
-            state = { orderId: ev.orderId, customerId: data.customerId, orderStatus: data.orderStatus || "Order created" };
+            state = {
+                orderId: ev.orderId,
+                customerId: data.customerId,
+                paymentMethod: data.paymentMethod,
+                totalAmount: data.totalAmount,
+                products: data.products,
+                orderStatus: data.orderStatus,
+                createdAt: data.createdAt
+            };
         } else if (ev.eventType === "OrderStatusChanged" && state) {
             state.orderStatus = data.orderStatus;
-        } else if (ev.eventType === "OrderDeleted") {
-            state = null;
         }
     }
+
     return state;
 }
 
+// Is moving from the current status to the new status allowed?
+function isAllowedTransition(currentStatus, newStatus) {
+    if (currentStatus === CANCELLED) {
+        return false;
+    }
+    if (newStatus === CANCELLED) {
+        return STATUS_RANK[currentStatus] < STATUS_RANK["Shipped"];
+    }
+    return STATUS_RANK[newStatus] > STATUS_RANK[currentStatus];
+}
+
 module.exports = {
-    // Create an order
-    async createOrder(order, orderProducts) {
-        try {
-            // Create an order
-            const createdOrder = await db.createOrder(order);
+    EVENT_TO_STATUS,
+    CANCELLED,
 
-            // Create the order product connections
-            for (const op of orderProducts) {
-                await db.createOrderProduct(createdOrder.orderId, op.productId, op.amount);
+    // ===== Commands =====
+
+    // Place an order: validate, take a price snapshot and store the first event
+    async placeOrder(request) {
+        const customerId = Number(request.customerId);
+        const paymentMethod = request.paymentMethod || "forward";
+        const requestedLines = Array.isArray(request.products) ? request.products : [];
+
+        // Validation (FR2): customer, payment method, 1..20 different products
+        const customer = await db.getCustomer(customerId);
+        if (!customer || !customer.active) {
+            throw validationError(`Customer ${request.customerId} is unknown`);
+        }
+        if (!PAYMENT_METHODS.includes(paymentMethod)) {
+            throw validationError(`paymentMethod must be one of: ${PAYMENT_METHODS.join(", ")}`);
+        }
+        if (requestedLines.length < MIN_ITEMS || requestedLines.length > MAX_ITEMS) {
+            throw validationError(`An order must contain ${MIN_ITEMS} to ${MAX_ITEMS} different products`);
+        }
+
+        const productIds = requestedLines.map((line) => Number(line.productId));
+        if (new Set(productIds).size !== productIds.length) {
+            throw validationError("Each product may only appear once in an order (use 'amount')");
+        }
+        for (const line of requestedLines) {
+            if (!Number.isInteger(Number(line.amount)) || Number(line.amount) < 1) {
+                throw validationError(`Amount for product ${line.productId} must be a whole number of at least 1`);
             }
+        }
 
-            // Event sourcing: record the creation as the first immutable event (source of truth)
-            await db.appendOrderEvent(createdOrder.orderId, "OrderCreated", {
-                customerId: createdOrder.customerId,
-                orderStatus: "Order created"
+        const products = await db.getProductsByIds(productIds);
+        if (products.length !== productIds.length) {
+            const known = products.map((p) => p.productId);
+            const unknown = productIds.filter((id) => !known.includes(id));
+            throw validationError(`Unknown product(s): ${unknown.join(", ")}`);
+        }
+
+        // Snapshot of the price at the moment of ordering (ubiquitous language:
+        // in the order context a product is a snapshot, independent of later price changes)
+        const lines = requestedLines.map((line) => {
+            const product = products.find((p) => p.productId === Number(line.productId));
+            return {
+                productId: product.productId,
+                name: product.name,
+                amount: Number(line.amount),
+                unitPrice: Number(product.price)
+            };
+        });
+        const totalAmount = Math.round(lines.reduce((sum, l) => sum + l.amount * l.unitPrice, 0) * 100) / 100;
+
+        const order = {
+            customerId,
+            paymentMethod,
+            totalAmount,
+            products: lines,
+            orderStatus: "Order created",
+            createdAt: new Date()
+        };
+
+        // Snapshot + event in ONE transaction
+        order.orderId = await db.withTransaction(async (connection) => {
+            const orderId = await db.insertOrder(connection, order);
+            for (const line of lines) {
+                await db.insertOrderLine(connection, orderId, line);
+            }
+            await db.appendOrderEvent(connection, orderId, "OrderCreated", order);
+            return orderId;
+        });
+
+        return order;
+    },
+
+    // Change the status of an order. The current status is determined by
+    // REPLAYING the event store, not by reading the snapshot.
+    async changeStatus(orderId, newStatus, reason) {
+        const current = replayEvents(await db.getOrderEvents(orderId));
+
+        if (!current) {
+            throw validationError(`Order ${orderId} does not exist`);
+        }
+        if (!isAllowedTransition(current.orderStatus, newStatus)) {
+            console.log(`[OrderService] Ignoring '${newStatus}' for order ${orderId} (current: '${current.orderStatus}')`);
+            return { applied: false, order: current };
+        }
+
+        await db.withTransaction(async (connection) => {
+            await db.appendOrderEvent(connection, orderId, "OrderStatusChanged", {
+                orderStatus: newStatus,
+                previousStatus: current.orderStatus,
+                reason: reason || null
             });
+            await db.updateOrderStatus(connection, orderId, newStatus);
+        });
 
-            return createdOrder;
-        } catch (error) {
-            console.error("Error creating order:", error);
-            throw error;
-        }
+        return {
+            applied: true,
+            previousStatus: current.orderStatus,
+            order: { ...current, orderStatus: newStatus }
+        };
     },
 
-    // Update an order
-    async updateOrder(order, orderProducts) {
-        try {
-            // Update order products and the order
-            const updatedOrderProducts = await this.updateOrderProducts(order.orderId, orderProducts);
-            const updatedOrder = await db.updateOrder(order);
-
-            // The data to return
-            dataToReturn = {
-                order: updatedOrder,
-                orderProducts: updatedOrderProducts
-            }
-
-            return dataToReturn;
-        } catch (error) {
-            console.error("Error updating order:", error);
-            throw error;
-        }
+    // ===== Replicas of other contexts =====
+    async upsertCustomer(customer) {
+        return db.upsertCustomer(customer);
     },
 
-    //Update an order status
-    async updateOrderStatus(orderId, orderStatus) {
-        try {
-            // Source of truth = the event store. Rebuild the current status by
-            // REPLAYING the order's events (not by reading the Orders snapshot).
-            const current = replayEvents(await db.getOrderEvents(orderId));
-            const currentStatus = current ? current.orderStatus : null;
-
-            // Never move the status backwards: only apply the update if the new
-            // status is further along the lifecycle than the current one.
-            if (currentStatus !== null && statusRank(orderStatus) <= statusRank(currentStatus)) {
-                console.log(
-                    `[OrderService] Ignoring status '${orderStatus}' for order ${orderId}: not ahead of current '${currentStatus}'`
-                );
-                return { applied: false, orderId, orderStatus: currentStatus };
-            }
-
-            // Event sourcing: append the state change as an immutable event (the truth)
-            await db.appendOrderEvent(orderId, "OrderStatusChanged", { orderStatus });
-
-            // Update the Orders snapshot (projection) for fast reads
-            await db.updateOrderStatus(orderId, orderStatus);
-
-            return { applied: true, orderId, orderStatus };
-        } catch (error) {
-            console.error("Error updating order status:", error);
-            throw error;
-        }
+    async deactivateCustomer(customerId) {
+        return db.deactivateCustomer(customerId);
     },
 
-    // Delete an order
-    async deleteOrder(orderId) {
-        try {
-            // Event sourcing: record the deletion as an immutable event FIRST.
-            // The append-only event store keeps the full history (incl. this
-            // OrderDeleted), so replayEvents() correctly reconstructs the order
-            // as "deleted" (state -> null). Only the read-optimised snapshot below
-            // is physically removed; the events are never hard-deleted.
-            await db.appendOrderEvent(orderId, "OrderDeleted", {});
-
-            // Get the product order connections
-            const orderProducts = await db.getOrderProductsByOrderId(orderId);
-
-            // Delete order products
-            for (const op of orderProducts) {
-                db.deleteOrderProduct(op.orderId, op.productId);
-            }
-
-            // Delete the order snapshot (the event stream above stays intact)
-            return await db.deleteOrder(orderId);
-        } catch (error) {
-            console.error("Error deleting order:", error);
-            throw error;
-        }
-    },
-
-    // Create a customer
-    async createCustomer(customer) {
-        try {
-            return await db.createCustomer(customer);
-        } catch (error) {
-            console.error("Error creating customer:", error);
-            throw error;
-        }
-    },
-
-    // Update a customer
-    async updateCustomer(customer) {
-        try {
-            return await db.updateCustomer(customer);
-        } catch (error) {
-            console.error("Error updating customer:", error);
-            throw error;
-        }
-    },
-
-    // Delete a customer
-    async deleteCustomer(customerId) {
-        try {
-            // Get orders by the customer id
-            const orders = db.getOrdersByCustomerId(customerId);
-
-            // Delete orders
-            for (const o of orders) {
-                db.deleteOrder(o.orderId);
-            }
-
-            // Delete a customer
-            return await db.deleteCustomer(customerId);
-        } catch (error) {
-            console.error("Error deleting customer:", error);
-            throw error;
-        }
-    },
-
-    // Create a product
-    async createProduct(product) {
-        try {
-            return await db.createProduct(product);
-        } catch (error) {
-            console.error("Error creating product:", error);
-            throw error;
-        }
-    },
-
-    // Update a product
-    async updateProduct(product) {
-        try {
-            return await db.updateProduct(product);
-        } catch (error) {
-            console.error("Error updating product:", error);
-            throw error;
-        }
-    },
-
-    // Insert or update a product replica from the Catalog (upstream). Idempotent.
     async upsertProduct(product) {
-        try {
-            return await db.upsertProduct(product);
-        } catch (error) {
-            console.error("Error upserting product:", error);
-            throw error;
-        }
+        return db.upsertProduct(product);
     },
 
-    // Delete a product
-    async deleteProduct(productId) {
-        try {
-            // Get the product order connections
-            const oredrProducts = db.getOrderProductsByOrderId(productId);
-
-            // Delete order products
-            for (const op of orderProducts) {
-                db.deleteOrderProduct(op.orderId, op.productId);
-            }
-
-            // Delete a product
-            return await db.deleteProduct(productId);
-        } catch (error) {
-            console.error("Error deleting product:", error);
-            throw error;
-        }
-    },
-
-    // Update a order product
-    async updateOrderProducts(orderId, orderProducts) {
-        try {
-            // Update order products
-            for (const op of orderProducts) {
-                // Get the product order connection
-                const orderProduct = db.getOrderProduct(orderId, op.productId);
-
-                // Update or create the order product
-                if (orderProduct === null) {
-                    db.createOrderProduct(orderId, op.productId, op.amount);
-                } else {
-                    db.updateOrderProduct(orderId, op.productId, op.amount);
-                }
-            }
-
-            return orderProducts;
-        } catch (error) {
-            console.error("Error deleting product:", error);
-            throw error;
-        }
-    },
-
-    // Get all events
-    async getAllEvents() {
-        try {
-            return await db.getAllEvents();
-        } catch (error) {
-            console.error("Error creating event log:", error);
-            throw error;
-        }
-    },
-
-    // Create an event log
-    async createEventLog(eventLog) {
-        try {
-            return await db.createEventLog(eventLog);
-        } catch (error) {
-            console.error("Error creating event log:", error);
-            throw error;
-        }
-    },
-
-    // Event sourcing: reconstruct the current state of an order purely from its events.
-    async rebuildOrderState(orderId) {
-        return replayEvents(await db.getOrderEvents(orderId));
-    },
-
-    // Event sourcing: the full, ordered event stream across all orders,
-    // used to replay the whole history onto the bus.
-    async getAllOrderEvents() {
-        return await db.getAllOrderEvents();
-    },
-
-    // Event sourcing: return the full event stream + the state rebuilt from it.
+    // ===== Event store queries =====
     async getOrderHistory(orderId) {
         const events = await db.getOrderEvents(orderId);
         return {
@@ -290,5 +206,9 @@ module.exports = {
             reconstructedState: replayEvents(events),
             events
         };
+    },
+
+    async getAllOrderEvents() {
+        return db.getAllOrderEvents();
     }
 };

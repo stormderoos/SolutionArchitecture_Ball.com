@@ -1,86 +1,40 @@
 const db = require("./dbRepository");
 
+// CQRS read side: one projection method per event. Each method does exactly one
+// thing to the read model, so you can follow which event changes what.
 module.exports = {
-    // ---- Queries (read from the projection / read model) ----
+    // ===== Queries =====
     async getOrder(orderId) {
-        try {
-            return await db.getOrder(orderId);
-        } catch (error) {
-            console.error("Error getting order:", error);
-            throw error;
-        }
+        return db.getOrder(orderId);
     },
 
     async getAllOrders() {
-        try {
-            return await db.getAllOrders();
-        } catch (error) {
-            console.error("Error getting orders:", error);
-            throw error;
-        }
+        return db.getAllOrders();
     },
 
-    async getEvents() {
-        try {
-            return await db.getEvents();
-        } catch (error) {
-            console.error("Error getting events:", error);
-            throw error;
-        }
+    async getOrdersByCustomer(customerId) {
+        return db.getOrdersByCustomer(customerId);
     },
 
-    // ---- CQRS projections (update the read model from order events) ----
-    // Idempotent: an order event may be delivered more than once (at-least-once).
-    async projectOrderCreated(data, meta = {}) {
-        const result = await db.upsertOrder(data.orderId, data.customerId, data.orderStatus);
-        await db.appendEvent({
-            eventType: "order_created",
-            eventName: "Order created",
+    // ===== Projections =====
+
+    // order_created -> add the order to the read model (denormalised: lines as JSON)
+    async projectOrderCreated(data) {
+        const products = data.products || [];
+        await db.upsertOrder({
             orderId: data.orderId,
             customerId: data.customerId,
             orderStatus: data.orderStatus,
-            meta,
-            payload: data
+            paymentMethod: data.paymentMethod,
+            totalAmount: data.totalAmount,
+            itemCount: products.reduce((sum, p) => sum + Number(p.amount || 0), 0),
+            products: products,
+            createdAt: data.createdAt ? new Date(data.createdAt) : new Date()
         });
-        return result;
     },
 
-    async projectOrderUpdated(data, meta = {}) {
-        const result = await db.upsertOrder(data.orderId, data.customerId, data.orderStatus);
-        await db.appendEvent({
-            eventType: "order_updated",
-            eventName: "Order updated",
-            orderId: data.orderId,
-            customerId: data.customerId,
-            orderStatus: data.orderStatus,
-            meta,
-            payload: data
-        });
-        return result;
-    },
-
-    async projectStatusChanged(data, meta = {}) {
-        const result = await db.updateOrderStatus({ orderId: data.orderId, orderStatus: data.orderStatus });
-        await db.appendEvent({
-            eventType: "order_status_updated",
-            eventName: "Order status updated",
-            orderId: data.orderId,
-            orderStatus: data.orderStatus,
-            meta,
-            payload: data
-        });
-        return result;
-    },
-
-    async projectOrderDeleted(data, meta = {}) {
-        const result = await db.deleteOrder(data.orderId);
-        await db.appendEvent({
-            eventType: "order_deleted",
-            eventName: "Order deleted",
-            orderId: data.orderId,
-            meta,
-            payload: data
-        });
-        return result;
+    // order_status_updated -> change the status in the read model
+    async projectStatusUpdated(data) {
+        await db.updateStatus(data.orderId, data.orderStatus);
     }
 };

@@ -3,8 +3,10 @@ FROM node:20-alpine
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm i
+RUN npm install --omit=dev
 
 COPY . .
+
+EXPOSE 5004
 
 CMD ["node", "server.js"]

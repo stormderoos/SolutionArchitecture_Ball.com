@@ -1,129 +1,87 @@
-const db = require("./dbRepository");
 const crypto = require("crypto");
+const db = require("./dbRepository");
 
+function httpError(status, message) {
+    const error = new Error(message);
+    error.status = status;
+    return error;
+}
+
+// Shipment status: Awaiting package -> Shipped -> Delivered  (or Cancelled)
 module.exports = {
-    // Carrier
+    // order_created: prepare a shipment, it waits for the package
+    async prepareShipment(orderId, customerId) {
+        await db.createAwaitingShipment(orderId, customerId);
+    },
 
-    // Get all carriers
-    async getAllCarriers() {
-        try {
-            return await db.getAllCarriers();
-        } catch (error) {
-            console.error("Error getting carriers:", error);
-            throw error;
+    // FR5: ask every carrier for a price and pick the cheapest one
+    async getQuotes() {
+        const carriers = await db.getAllCarriers();
+        if (carriers.length < 3) {
+            throw new Error(`At least 3 carriers are required to compare prices, found ${carriers.length}`);
+        }
+        return carriers.map((c) => ({ carrierId: c.carrierId, name: c.name, price: Number(c.pricePerShipment) }));
+    },
+
+    // order_packed: choose the cheapest carrier and ship. Returns null if already handled.
+    async dispatch(orderId, packageWeight) {
+        const shipment = await db.getShipmentByOrderId(orderId);
+        if (!shipment) {
+            throw new Error(`No shipment prepared for order ${orderId}`);
+        }
+        if (shipment.status !== "Awaiting package") {
+            return null;
+        }
+
+        const quotes = await this.getQuotes();
+        const cheapest = quotes.reduce((best, q) => (q.price < best.price ? q : best));
+        const trackingCode = "BALL-" + crypto.randomUUID().replace(/-/g, "").substring(0, 10).toUpperCase();
+
+        await db.dispatch(shipment.shipmentId, cheapest.carrierId, trackingCode, packageWeight, cheapest.price);
+        await db.createEventLog(
+            "Carrier selected",
+            `Order ${orderId}: compared ${quotes.map((q) => `${q.name} €${q.price}`).join(", ")} -> chose ${cheapest.name}`
+        );
+
+        return { shipmentId: shipment.shipmentId, orderId: Number(orderId), carrier: cheapest.name, shippingCost: cheapest.price, trackingCode, quotes };
+    },
+
+    // The carrier reports the package as delivered
+    async markDelivered(shipmentId) {
+        const shipment = await db.getShipment(shipmentId);
+        if (!shipment) {
+            throw httpError(404, "Shipment not found");
+        }
+        if (shipment.status !== "Shipped") {
+            throw httpError(409, `Only a shipped shipment can be delivered (current status: ${shipment.status})`);
+        }
+        await db.markDelivered(shipmentId);
+        await db.createEventLog("Shipment delivered", `Shipment ${shipmentId} for order ${shipment.orderId} delivered`);
+        return { ...shipment, status: "Delivered" };
+    },
+
+    // order_cancelled: cancel the shipment if it has not left yet
+    async cancel(orderId) {
+        const shipment = await db.getShipmentByOrderId(orderId);
+        if (shipment && shipment.status === "Awaiting package") {
+            await db.markCancelled(shipment.shipmentId);
+            await db.createEventLog("Shipment cancelled", `Shipment for order ${orderId} cancelled`);
         }
     },
 
-    // Pick cheapest carrier
-    // getAllCarriers() already orders by pricePerShipment
-    // so the first row is always the cheapest one ([0]) 
-    async pickCheapestCarrier() {
-        try {
-            const carriers = await db.getAllCarriers();
-
-            if (!carriers || carriers.length === 0) {
-                throw new Error("No carriers available in the database.");
-            }
-
-            const cheapest = carriers[0];
-            console.log(`[ShippingService] Cheapest carrier: ${cheapest.name} at €${cheapest.pricePerShipment}`);
-
-            return cheapest;
-        } catch (error) {
-            console.error("Error picking cheapest carrier:", error);
-            throw error;
-        }
-    },
-
-    // Shipment
-
-    // Create new shipment for incoming order.
-    // pick the cheapest carrier, generate tracking code,
-    // saves the shipment, and returns it so the caller can
-    // publish a status update back to Order management.
-    async createShipment(orderId, customerId) {
-        try {
-            // Pick the cheapest carrier
-            const carrier = await this.pickCheapestCarrier();
-
-            // Generate a tracking code:
-            const trackingCode = "SHIPMENT-" + crypto.randomUUID().replace(/-/g, "").substring(0, 10).toUpperCase();
-
-            // Create the shipment record
-            const shipment = await db.createShipment({
-                orderId,
-                customerId,
-                carrierId: carrier.carrierId,
-                status: "Pending",
-                trackingCode
-            });
-
-            console.log(`[ShippingService] Created shipment ${shipment.shipmentId} for order ${orderId} with carrier ${carrier.name} (tracking: ${trackingCode})`);
-
-            return { shipment, carrier };
-        } catch (error) {
-            console.error("Error creating shipment:", error);
-            throw error;
-        }
-    },
-
-    // Get a single shipment
     async getShipment(shipmentId) {
-        try {
-            return await db.getShipment(shipmentId);
-        } catch (error) {
-            console.error("Error getting shipment:", error);
-            throw error;
-        }
+        return db.getShipment(shipmentId);
     },
 
-    // Get all shipments
-    async getAllShipments() {
-        try {
-            return await db.getAllShipments();
-        } catch (error) {
-            console.error("Error getting shipments:", error);
-            throw error;
-        }
-    },
-
-    // Get shipment by order id
     async getShipmentByOrderId(orderId) {
-        try {
-            return await db.getShipmentByOrderId(orderId);
-        } catch (error) {
-            console.error("Error getting shipment by order id:", error);
-            throw error;
-        }
+        return db.getShipmentByOrderId(orderId);
     },
 
-    // Update status of shipment
-    async updateShipmentStatus(shipmentId, status) {
-        try {
-            return await db.updateShipmentStatus(shipmentId, status);
-        } catch (error) {
-            console.error("Error updating shipment status:", error);
-            throw error;
-        }
-    },
-
-    // EventLogs
-
-    async createEventLog(eventLog) {
-        try {
-            return await db.createEventLog(eventLog);
-        } catch (error) {
-            console.error("Error creating event log:", error);
-            throw error;
-        }
+    async getAllShipments() {
+        return db.getAllShipments();
     },
 
     async getEventLogs() {
-        try {
-            return await db.getEventLogs();
-        } catch (error) {
-            console.error("Error getting event logs:", error);
-            throw error;
-        }
+        return db.getEventLogs();
     }
 };

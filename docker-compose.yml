@@ -1,17 +1,27 @@
+# Ball.com - start everything with:  docker compose up --build
+# After changing mysql/init.sql:      docker compose down -v  (resets all data)
+
+x-service-defaults: &service-defaults
+    restart: unless-stopped
+    depends_on:
+        rabbitmq:
+            condition: service_healthy
+        mysql:
+            condition: service_healthy
+
 services:
     rabbitmq:
         image: rabbitmq:3.13-management
         # Pre-create the Erlang cookie world-readable, then start RabbitMQ normally.
-        # Works around the recurring ".erlang.cookie: eacces" crash on Docker Desktop,
-        # where RabbitMQ could not read a root-owned mode-400 cookie file.
+        # Works around the recurring ".erlang.cookie: eacces" crash on Docker Desktop.
         entrypoint: [ "/bin/sh", "-c", "echo 'ballcomsecretcookie' > /var/lib/rabbitmq/.erlang.cookie && chown rabbitmq:rabbitmq /var/lib/rabbitmq/.erlang.cookie && chmod 600 /var/lib/rabbitmq/.erlang.cookie && exec docker-entrypoint.sh rabbitmq-server" ]
         ports:
             - "5672:5672"
-            - "15672:15672"
+            - "15672:15672" # management UI (guest / guest)
         healthcheck:
             test: rabbitmq-diagnostics -q ping
             interval: 10s
-            timeout: 5s
+            timeout: 20s
             retries: 5
             start_period: 40s
 
@@ -31,136 +41,138 @@ services:
             retries: 30
             start_period: 10s
 
-    order:
-        build:
-            context: ./order
-        environment:
-            RABBITMQ_URL: amqp://rabbitmq
-            DB_HOST: mysql
-            DB_USER: order_app
-            DB_PASS: order_app_pw
-            DB_NAME: OrderServiceDB
-        restart: unless-stopped
-        ports:
-            - "5000:5000"
-        depends_on:
-            rabbitmq:
-                condition: service_healthy
-            mysql:
-                condition: service_healthy
-
-    orderread:
-        build:
-            context: ./orderRead
-        environment:
-            RABBITMQ_URL: amqp://rabbitmq
-            DB_HOST: mysql
-            DB_USER: orderread_app
-            DB_PASS: orderread_app_pw
-            DB_NAME: OrderServiceReadDB
+    # Stand-in for the EXISTING external customer system of Ball.com. It exposes the
+    # nightly customer export as a file over HTTP, like the URL in the assignment
+    # (that URL has expired, so we host our own copy as the assignment allows).
+    external-customer-system:
+        image: nginx:alpine
         volumes:
-            - ./customer_data.csv:/app/customer_data.csv
-        restart: unless-stopped
+            - ./external-system:/usr/share/nginx/html:ro
         ports:
-            - "5010:5010"
-        depends_on:
-            rabbitmq:
-                condition: service_healthy
-            mysql:
-                condition: service_healthy
-
-    warehouse:
-        build:
-            context: ./warehouse
-        environment:
-            RABBITMQ_URL: amqp://rabbitmq
-            DB_HOST: mysql
-            DB_USER: warehouse_app
-            DB_PASS: warehouse_app_pw
-            DB_NAME: WarehouseServiceDB
-        restart: unless-stopped
-        ports:
-            - "5100:5100"
-        depends_on:
-            rabbitmq:
-                condition: service_healthy
-            mysql:
-                condition: service_healthy
-
-    payment:
-        build:
-            context: ./payment
-        environment:
-            RABBITMQ_URL: amqp://rabbitmq
-            DB_HOST: mysql
-            DB_USER: payment_app
-            DB_PASS: payment_app_pw
-            DB_NAME: PaymentServiceDB
-        restart: unless-stopped
-        ports:
-            - "5001:5001"
-        depends_on:
-            rabbitmq:
-                condition: service_healthy
-            mysql:
-                condition: service_healthy
+            - "8080:80"
 
     catalog:
-        build:
-            context: ./catalog
+        <<: *service-defaults
+        build: ./catalog
         environment:
             RABBITMQ_URL: amqp://rabbitmq
             DB_HOST: mysql
             DB_USER: catalog_app
             DB_PASS: catalog_app_pw
             DB_NAME: CatalogServiceDB
-        restart: unless-stopped
         ports:
             - "5002:5000"
-        depends_on:
-            rabbitmq:
-                condition: service_healthy
-            mysql:
-                condition: service_healthy
+        healthcheck:
+            test: [ "CMD", "wget", "-qO-", "http://127.0.0.1:5000/health" ]
+            interval: 10s
+            timeout: 3s
+            retries: 5
 
-    customer:
-        build:
-            context: ./customer
+    order:
+        <<: *service-defaults
+        build: ./order
         environment:
             RABBITMQ_URL: amqp://rabbitmq
             DB_HOST: mysql
-            DB_USER: customer_app
-            DB_PASS: customer_app_pw
-            DB_NAME: CustomerServiceDB
-        volumes:
-            - ./customer_data.csv:/app/customer_data.csv
-        restart: unless-stopped
+            DB_USER: order_app
+            DB_PASS: order_app_pw
+            DB_NAME: OrderServiceDB
         ports:
-            - "5003:5003"
-        depends_on:
-            rabbitmq:
-                condition: service_healthy
-            mysql:
-                condition: service_healthy
+            - "5000:5000"
+        healthcheck:
+            test: [ "CMD", "wget", "-qO-", "http://127.0.0.1:5000/health" ]
+            interval: 10s
+            timeout: 3s
+            retries: 5
+
+    orderread:
+        <<: *service-defaults
+        build: ./orderRead
+        environment:
+            RABBITMQ_URL: amqp://rabbitmq
+            DB_HOST: mysql
+            DB_USER: orderread_app
+            DB_PASS: orderread_app_pw
+            DB_NAME: OrderServiceReadDB
+        ports:
+            - "5010:5010"
+        healthcheck:
+            test: [ "CMD", "wget", "-qO-", "http://127.0.0.1:5010/health" ]
+            interval: 10s
+            timeout: 3s
+            retries: 5
+
+    payment:
+        <<: *service-defaults
+        build: ./payment
+        environment:
+            RABBITMQ_URL: amqp://rabbitmq
+            DB_HOST: mysql
+            DB_USER: payment_app
+            DB_PASS: payment_app_pw
+            DB_NAME: PaymentServiceDB
+        ports:
+            - "5001:5001"
+        healthcheck:
+            test: [ "CMD", "wget", "-qO-", "http://127.0.0.1:5001/health" ]
+            interval: 10s
+            timeout: 3s
+            retries: 5
+
+    warehouse:
+        <<: *service-defaults
+        build: ./warehouse
+        environment:
+            RABBITMQ_URL: amqp://rabbitmq
+            DB_HOST: mysql
+            DB_USER: warehouse_app
+            DB_PASS: warehouse_app_pw
+            DB_NAME: WarehouseServiceDB
+        ports:
+            - "5100:5100"
+        healthcheck:
+            test: [ "CMD", "wget", "-qO-", "http://127.0.0.1:5100/health" ]
+            interval: 10s
+            timeout: 3s
+            retries: 5
 
     shipping:
-        build:
-            context: ./shipping
+        <<: *service-defaults
+        build: ./shipping
         environment:
             RABBITMQ_URL: amqp://rabbitmq
             DB_HOST: mysql
             DB_USER: shipping_app
             DB_PASS: shipping_app_pw
             DB_NAME: ShippingServiceDB
-        restart: unless-stopped
         ports:
             - "5004:5004"
-        depends_on:
-            rabbitmq:
-                condition: service_healthy
-            mysql:
-                condition: service_healthy
+        healthcheck:
+            test: [ "CMD", "wget", "-qO-", "http://127.0.0.1:5004/health" ]
+            interval: 10s
+            timeout: 3s
+            retries: 5
+
+    customer:
+        <<: *service-defaults
+        build: ./customer
+        environment:
+            RABBITMQ_URL: amqp://rabbitmq
+            DB_HOST: mysql
+            DB_USER: customer_app
+            DB_PASS: customer_app_pw
+            DB_NAME: CustomerServiceDB
+            # Where the external system publishes its nightly export
+            CUSTOMER_EXPORT_URL: http://external-customer-system/fake_customer_data_export.csv
+            IMPORT_HOUR: "2"
+            IMPORT_STARTUP_DELAY_SECONDS: "15"
+        ports:
+            - "5003:5003"
+        healthcheck:
+            test: [ "CMD", "wget", "-qO-", "http://127.0.0.1:5003/health" ]
+            interval: 10s
+            timeout: 3s
+            retries: 5
 
 volumes:
-    rabbitmq_data:
     mysql_data:

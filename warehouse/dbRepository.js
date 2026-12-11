@@ -1,111 +1,96 @@
 const db = require("./db");
 
 module.exports = {
-    // Database functions
-    // Create a pick list
-    async createPickList(orderId, productId, amount) {
-        // Create a pick list
-        const [result] = await db.query(
-            "INSERT INTO PickList (orderId, productId, amount) VALUES (?, ?, ?)",
-            [orderId, productId, amount,]
-        );
-
-        // Created pick list to return
-        const pickList = {
-            orderId: orderId,
-            productId: productId,
-            amount: amount
+    // Run statements in one transaction (stock changes must be all-or-nothing)
+    async withTransaction(work) {
+        const connection = await db.getConnection();
+        try {
+            await connection.beginTransaction();
+            const result = await work(connection);
+            await connection.commit();
+            return result;
+        } catch (error) {
+            await connection.rollback();
+            throw error;
+        } finally {
+            connection.release();
         }
-
-        return pickList;
     },
 
-
-
-    // Get all pick lists
-    async getPickLists() {
-        // Get all pick lists
-        const [rows] = await db.query(
-            "SELECT * FROM PickList"
-        );
-
-        return rows;
-    },
-
-    // Get all products (warehouse items)
+    // ===== Products / stock =====
     async getProducts() {
-        const [rows] = await db.query(
-            "SELECT * FROM Product"
-        );
-
+        const [rows] = await db.query("SELECT * FROM Product ORDER BY productId");
         return rows;
     },
 
-    // Get one pick list
-    async getPickList(orderId, productId) {
-        // Get all pick lists
-        const [rows] = await db.query(
-            "SELECT * FROM PickList WHERE productId = ? AND orderId = ?",
-            [productId, orderId]
-        );
-
-        return rows[0];
-    },
-
-    // Update pick list
-    async updatePickList(orderId, productId, amount) {
-        const [result] = await db.query(
-            "UPDATE PickList SET amount = ? WHERE productId = ? AND orderId = ?",
-            [amount, productId, orderId]
-        );
-
-        // Updated pick list to return
-        const data = {
-            orderId: orderId,
-            productId: productId,
-            amount: amount
-        }
-
-        return data;
-    },
-
-    // Create a package
-    async createPackage(orderId) {
-        const packageStatus = "Products picked"
-        // Create package
-        const [result] = await db.query(
-            "INSERT INTO Package (packageStatus, orderId) VALUES (?, ?)",
-            [packageStatus, orderId]
-        );
-
-        // Full created package to return
-        data = {
-            packageId: result.insertId,
-            orderId: orderId,
-            packageStatus: packageStatus
-        }
-
-        return data;
-    },
-
-    // Insert or update a product replica coming from the Catalog (the upstream
-    // owner of products). Keyed on the Catalog productId so PickList can reference
-    // it. On update we only sync name and price and leave the local stock intact.
-    async upsertProduct(product) {
+    // New product from the catalog: the initial stock comes with it
+    async insertProduct(product) {
         await db.query(
-            "INSERT INTO Product (productId, name, description, price, manufacturer, amountStored) " +
-            "VALUES (?, ?, ?, ?, ?, ?) " +
-            "ON DUPLICATE KEY UPDATE name = VALUES(name), price = VALUES(price), description = VALUES(description), manufacturer = VALUES(manufacturer), amountStored = VALUES(amountStored)",
-            [
-                product.productId,
-                product.name,
-                product.description ?? null,
-                product.price ?? 0,
-                product.manufacturer ?? null,
-                product.amountStored ?? 0
-            ]
+            "INSERT IGNORE INTO Product (productId, name, weight, location, amountStored) VALUES (?, ?, ?, ?, ?)",
+            [product.productId, product.name, product.weight ?? 0, product.location, product.initialStock ?? 0]
         );
+    },
 
-        return { productId: product.productId, name: product.name, price: product.price ?? 0, description: product.description ?? null, manufacturer: product.manufacturer ?? null, amountStored: product.amountStored ?? 0 };
+    // Catalog changed a product: only sync descriptive data, the stock is ours
+    async updateProductInfo(product) {
+        await db.query(
+            "UPDATE Product SET name = ?, weight = ? WHERE productId = ?",
+            [product.name, product.weight ?? 0, product.productId]
+        );
+    },
+
+    async addStock(connection, productId, amount) {
+        const [result] = await connection.query(
+            "UPDATE Product SET amountStored = amountStored + ? WHERE productId = ?",
+            [amount, productId]
+        );
+        return result.affectedRows;
+    },
+
+    // Lock the rows so two orders can't reserve the same last item
+    async getProductsForUpdate(connection, productIds) {
+        const [rows] = await connection.query(
+            "SELECT * FROM Product WHERE productId IN (?) FOR UPDATE",
+            [productIds]
+        );
+        return rows;
+    },
+
+    // ===== Pick lists =====
+    async insertPickLine(connection, orderId, productId, amount) {
+        await connection.query(
+            "INSERT INTO PickList (orderId, productId, amount, status) VALUES (?, ?, ?, 'Reserved')",
+            [orderId, productId, amount]
+        );
+    },
+
+    async getPickList(orderId) {
+        const [rows] = await db.query(
+            "SELECT pl.orderId, pl.productId, p.name, p.location, p.weight, pl.amount, pl.status " +
+            "FROM PickList pl JOIN Product p ON p.productId = pl.productId WHERE pl.orderId = ?",
+            [orderId]
+        );
+        return rows;
+    },
+
+    async getAllPickLists() {
+        const [rows] = await db.query(
+            "SELECT pl.orderId, pl.productId, p.name, p.location, pl.amount, pl.status " +
+            "FROM PickList pl JOIN Product p ON p.productId = pl.productId ORDER BY pl.orderId DESC"
+        );
+        return rows;
+    },
+
+    async setPickListStatus(connection, orderId, status) {
+        await connection.query("UPDATE PickList SET status = ? WHERE orderId = ?", [status, orderId]);
+    },
+
+    // ===== Packages =====
+    async insertPackage(connection, orderId, weight) {
+        const [result] = await connection.query(
+            "INSERT INTO Package (orderId, weight, createdAt) VALUES (?, ?, ?)",
+            [orderId, weight, new Date()]
+        );
+        return result.insertId;
     }
 };
